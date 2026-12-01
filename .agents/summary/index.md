@@ -1,53 +1,87 @@
 # Documentation Index
 
-<!-- metadata:type=index, scope=navigation -->
+Primary context file for AI assistants working on the guardian-seven-best-shows-monitor codebase. Use this file to find which doc to read for any question — most answers are summarised here.
 
-## How to Use This Documentation
+---
 
-This directory contains structured documentation for the Guardian Seven Best Shows Monitor. **Start here** to find the right file for your question.
+## How to Use
 
-### Quick Reference
+- **Start here.** The summaries below are often sufficient without opening any other file.
+- **For code changes**, read `components.md` for the relevant module, then `data_models.md` if the DB/JSON schema is involved.
+- **For flow questions**, read `workflows.md`.
+- **For debugging**, check `review_notes.md` for known gaps and gotchas.
 
-| Question | Consult |
-|----------|---------|
-| "What does this project do?" | `codebase_info.md` |
-| "How are components connected?" | `architecture.md` |
-| "What does class X do?" | `components.md` |
-| "What CLI commands are available?" | `interfaces.md` |
-| "What's the JSON format for X?" | `data_models.md` |
-| "What happens when the cron runs?" | `workflows.md` |
-| "What libraries are used?" | `dependencies.md` |
-| "What's undocumented or where do I start debugging?" | `review_notes.md` |
+---
+
+## Project in One Paragraph
+
+Python CLI tool that monitors Guardian show recommendation articles via the Guardian Content API. Runs as a cron job on Fridays. Fetches article listings + body HTML from the API, parses show titles using BeautifulSoup, saves to JSON, sends Discord webhook notifications, and optionally creates qBittorrent RSS download rules. Supports three article series types: `weekly` (7 shows/week), `annual_tv` (best TV of the year, December), `annual_film` (best films of the year, December — qBittorrent rules skipped for films).
+
+**Key invariants:**
+- `processed_articles.json` makes the run idempotent — an article is never processed twice
+- Discord and qBittorrent are optional — missing config is logged, not fatal
+- `GUARDIAN_API_KEY` is loaded by `scraper.py` directly via `os.getenv` — not through `Config`
+- The article `series_type` field (`weekly`|`annual_tv`|`annual_film`) drives all downstream routing
+
+---
 
 ## File Summaries
 
-### codebase_info.md
-Project identity, technology stack, entry points, and high-level metrics. Read first for project context.
+### [`codebase_info.md`](codebase_info.md)
+**Consult for:** project structure, tech stack, directory layout, external service credentials.
 
-### architecture.md
-System-level diagrams showing component relationships, data flow (sequence diagram), module dependency graph, and key design patterns (orchestrator, config singleton, graceful degradation, idempotent execution, cascading parse strategies).
+Key facts: Python 3.10+, Guardian Content API + discord-webhook + BeautifulSoup4. Runs on the iMac at `/home/andy/Repos/guardian-seven-best-shows-monitor/`. Two secrets in `.env`: `DISCORD_WEBHOOK_URL`, `GUARDIAN_API_KEY`.
 
-### components.md
-Full class diagram with method signatures for all 6 classes. Includes responsibility descriptions for each component explaining what it does and why.
+---
 
-### interfaces.md
-All CLI commands (4 entry points with their subcommands and flags), external system integrations (Guardian website, Discord API, qBittorrent process/config), and Python API examples for programmatic usage.
+### [`architecture.md`](architecture.md)
+**Consult for:** how the system fits together, execution flow, series type routing diagram, design principles.
 
-### data_models.md
-JSON schemas for all 4 data files (shows_history, processed_articles, last_checked, qBittorrent rules). Entity relationship diagram. Internal Python dict structures. File storage strategy notes.
+Key facts: single-shot execution (cron → run → exit). `GuardianMonitor` orchestrates four components. `series_type` determines Discord embed style and whether qBittorrent rules are created. API-first: article body HTML comes from the API's `show-fields=body`, no separate page fetch.
 
-### workflows.md
-Flowcharts for: main execution cycle, qBittorrent rule creation (with rollback), scraper parsing strategy cascade, storage cleanup processes, test workflow, and scheduling recommendations.
+---
 
-### dependencies.md
-Runtime and dev dependency tables with versions and purposes. Standard library usage summary. Full dependency graph (Mermaid). System requirements.
+### [`components.md`](components.md)
+**Consult for:** what each module does, class method signatures, routing logic, standalone utility scripts.
 
-### review_notes.md
-Documentation consistency/completeness checks, known gaps, and debugging pointers for scraper parsing, qBittorrent workflow failures, and the processed-articles cap.
+Key facts:
+- `scraper.py` — `get_series_articles` loops over `config.guardian_series_urls`, one API call per tag. `series_type` derived from tag pattern. Four cascading parse strategies.
+- `main.py` — `_send_discord_notifications` branches on `series_type`. `_manage_qbittorrent_rules` early-returns for `annual_film`.
+- `storage.py` — all JSON I/O goes through `_safe_load_json`/`_safe_write_json` with corruption recovery.
+- `qbittorrent_rules.py` — requires close → backup → write → restart cycle. Rule template uses TV episode filter.
+- `config.py` — singleton, loaded at import time. `series_urls` is comma-split, natively supports multiple URLs.
 
-## Cross-References
+---
 
-- **Config loading** → `architecture.md` (Config Singleton pattern) + `components.md` (Config class)
-- **Discord notifications** → `interfaces.md` (API) + `components.md` (GuardianDiscordBot) + `workflows.md` (notification step in main flow)
-- **qBittorrent integration** → `interfaces.md` (CLI) + `workflows.md` (rule creation flowchart) + `data_models.md` (rules JSON schema)
-- **Data persistence** → `data_models.md` (schemas) + `components.md` (ShowDataStorage) + `workflows.md` (cleanup)
+### [`interfaces.md`](interfaces.md)
+**Consult for:** CLI flags, Guardian API parameters, Discord embed field details, internal function signatures.
+
+Key facts: Guardian API uses `show-fields=headline,trailText,body` and `page-size=50`. Discord weekly embed caps at 7 shows; annual embed caps at 20. `GUARDIAN_API_KEY` read by scraper, not Config.
+
+---
+
+### [`data_models.md`](data_models.md)
+**Consult for:** article dict shape, show dict shape, all three JSON file schemas, qBittorrent rule template, config.ini and .env schemas.
+
+Key facts: `processed_articles.json` is a dict (not an array). `shows_history.json` is an array with no size limit. All JSON timestamps are ISO format. qBittorrent rule `episodeFilter: "1x1-;"` is why film articles skip rule creation.
+
+---
+
+### [`workflows.md`](workflows.md)
+**Consult for:** step-by-step flows with diagrams — scheduled run, article parsing, qBittorrent update, adding a new year's series, manual run commands.
+
+Key facts: adding a new annual series requires only uncommenting a URL in `config.ini`. Manual run: `python guardian_monitor.py`. Storage maintenance: `python app/storage_utils.py --stats`.
+
+---
+
+### [`dependencies.md`](dependencies.md)
+**Consult for:** Python packages, stdlib modules, external service requirements, what's intentionally absent.
+
+Key facts: 4 runtime packages (requests, beautifulsoup4, discord-webhook, python-dotenv). No ORM, no web framework, no database. Guardian API key is free.
+
+---
+
+### [`review_notes.md`](review_notes.md)
+**Consult for:** known gaps, inconsistencies, improvement recommendations.
+
+Key items: `GUARDIAN_API_KEY` not in Config (silent failure); `QBittorrentRulesManager` has no unit tests (highest risk untested module); `discord_bot.py` duplicates `.env` loading.

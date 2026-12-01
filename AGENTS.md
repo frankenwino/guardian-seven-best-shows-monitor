@@ -1,10 +1,10 @@
 # AGENTS.md
 
-<!-- metadata:type=agent-guide, updated=2026-08-16 -->
+<!-- metadata:type=agent-guide, updated=2026-11-27 -->
 
 ## Project Overview
 
-Python CLI tool that monitors The Guardian's weekly "Seven Best Shows to Stream" article series. Runs as a single-shot cron job on Fridays. Scrapes articles, persists show data to JSON, sends Discord webhook notifications, and optionally creates qBittorrent RSS download rules.
+Python CLI tool that monitors The Guardian's show recommendation series. Runs as a single-shot cron job on Fridays. Fetches articles via the Guardian Content API, parses show titles from body HTML, persists to JSON, sends Discord webhook notifications, and optionally creates qBittorrent RSS download rules.
 
 ## Directory Map
 
@@ -13,7 +13,7 @@ guardian_monitor.py          → CLI entry point (maps commands to app/main.py)
 app/                         → Python package (imported as `app.*`)
 ├── main.py                  → GuardianMonitor orchestrator (core workflow)
 ├── config.py                → Config singleton (loads config.ini + .env)
-├── scraper.py               → GuardianScraper (HTML parsing, multiple strategies)
+├── scraper.py               → GuardianScraper (Guardian Content API + HTML parsing)
 ├── storage.py               → ShowDataStorage (JSON file persistence)
 ├── discord_bot.py           → GuardianDiscordBot (webhook notifications)
 ├── qbittorrent_rules.py     → QBittorrentRulesManager (also standalone CLI)
@@ -27,15 +27,14 @@ pyproject.toml               → pytest + mypy configuration
 requirements.txt             → Runtime and dev dependencies
 config.ini                   → App settings (URLs, timeouts, logging)
 config.ini.example           → Template for config.ini
-.env / .env.example          → Secrets (DISCORD_WEBHOOK_URL, DISCORD_BOT_TOKEN)
+.env / .env.example          → Secrets (DISCORD_WEBHOOK_URL, DISCORD_BOT_TOKEN, GUARDIAN_API_KEY)
 download_rules.json          → Sample/reference qBittorrent RSS rules file
 cron-setup.md, cron-example.txt → Scheduling docs and sample crontab
 DISCORD_SETUP.md             → Discord webhook setup guide
 data/                        → JSON persistence (git-ignored)
 logs/                        → Timestamped log files (git-ignored, only when log_to_file=true)
-tests/                       → Pytest unit tests (test_scraper, test_storage, test_integration)
-specs/                       → Feature specifications (pytest config, JSON validation,
-                               demo script docs, type checking)
+tests/                       → Pytest unit tests
+specs/                       → Feature specifications
 ```
 
 ## Architecture
@@ -49,7 +48,7 @@ graph LR
     M --> Q[QBittorrentRulesManager]
 ```
 
-**Flow**: Scrape Guardian → Check if new → Save to JSON → Notify Discord → Create qBittorrent rules
+**Flow**: Fetch Guardian API → Check if new → Save to JSON → Notify Discord → Create qBittorrent rules
 
 **Key patterns**:
 - Orchestrator in `app/main.py` coordinates all components
@@ -64,9 +63,9 @@ graph LR
 | Source | Contains | Tracked in Git |
 |--------|----------|----------------|
 | `config.ini` | URLs, timeouts, log settings, data path, HTTP settings | Yes |
-| `.env` | `DISCORD_WEBHOOK_URL`, `DISCORD_BOT_TOKEN` | No (`.env.example` tracked) |
+| `.env` | `DISCORD_WEBHOOK_URL`, `DISCORD_BOT_TOKEN`, `GUARDIAN_API_KEY` | No (`.env.example` tracked) |
 
-Config is loaded once at module import time via the global `config` instance in `app/config.py`.
+Config is loaded once at module import time via the global `config` instance in `app/config.py`. **Exception:** `GUARDIAN_API_KEY` is read directly by `app/scraper.py` via `os.getenv` — it is not part of the `Config` class and is not validated at startup. A missing key fails silently until the first API call.
 
 ## Data Files (in `data/`)
 
@@ -78,22 +77,23 @@ Config is loaded once at module import time via the global `config` instance in 
 
 ## Notable Implementation Details
 
-- **Scraper uses cascading parsing**: Tries h2 headings → numbered h2/h3 → bold numbered text → body parsing. This is because The Guardian's article format varies.
-- **qBittorrent rules management** requires closing the qBittorrent process to write its config file. The code handles close → backup → write → restart with rollback on failure.
-- **Package imports**: `app/` is a real package; modules use relative imports (`from .config import config`) and `guardian_monitor.py` does `from app.main import main`. The standalone scripts (`demo_restart.py`, `test_qbt_restart.py`, `tests/conftest.py`, `app/storage_utils.py`) still manipulate `sys.path` to import modules directly.
-- **Scheduling**: Designed for Friday-only cron execution (Guardian publishes Fridays 08:00 CET). Recommended: `30 8 * * 5` and `0 10 * * 5`.
+- **Article discovery uses the Guardian Content API**: `get_series_articles` calls `https://content.guardianapis.com/search` with `show-fields=body` to get article listings and body HTML in one request. No HTML scraping of the series index page.
+- **Cascading body parser**: `parse_show_recommendations` tries h2 headings → numbered h2/h3 → bold numbered text → body text scan. The body HTML comes from the API response — no second HTTP request.
 - **Multi-series**: `series_urls` in `config.ini` is a comma-separated list. Each URL is converted to a Guardian Content API tag. `series_type` is derived automatically: `weekly` (default), `annual_tv` (tag matches `\d{4}-in-tv` or `best-tv-of-\d{4}`), `annual_film` (tag starts with `film/`). Article dicts include `series_tag` and `series_type` keys — downstream code routes on these.
 - **Annual roundups**: same cron job handles weekly and annual articles. Annual roundup articles published in December are picked up on the next Friday run. Add new year series URLs to `config.ini` when The Guardian publishes them (commented-out placeholders are already there for 2026).
 - **Discord routing**: `_send_discord_notifications` in `main.py` calls `send_annual_roundup_alert` for `annual_tv`/`annual_film`, `send_new_shows_alert` for `weekly`.
-- **qBittorrent rules**: skipped for `annual_film` articles (film titles have no TV episode structure). Runs as normal for `weekly` and `annual_tv`.
+- **qBittorrent rules**: skipped for `annual_film` articles (film titles have no TV episode structure). Runs as normal for `weekly` and `annual_tv`. Requires closing the qBittorrent process to write its config file — handles close → backup → write → restart with rollback on failure.
+- **Package imports**: `app/` is a real package; modules use relative imports (`from .config import config`) and `guardian_monitor.py` does `from app.main import main`. The standalone scripts (`demo_restart.py`, `test_qbt_restart.py`, `tests/conftest.py`, `app/storage_utils.py`) still manipulate `sys.path` to import modules directly.
+- **Scheduling**: Designed for Friday-only cron execution (Guardian publishes Fridays 08:00 CET). Recommended: `30 8 * * 5` and `0 10 * * 5`.
 - **Logging**: Log files are timestamped (`app/config.py`), but file logging is off by default (`log_to_file = false`), so `logs/` is normally empty.
 - **Storage safety**: JSON writes use corruption recovery (safe load with fallback to defaults) and backup-on-write.
 
 ## Testing
 
-- **pytest** (`tests/`): Unit tests for scraper, storage, and integration tests requiring network. Config in `pyproject.toml` (`testpaths = ["tests"]`, `integration` marker)
+- **pytest** (`tests/`): Unit tests for scraper, storage, discord_bot, main orchestration, and integration tests requiring network. Config in `pyproject.toml` (`testpaths = ["tests"]`, `integration` marker). Run with `-m "not integration"` to skip network tests.
 - **Manual test scripts** (`app/manual_integration_test.py`, `app/test_discord_sample.py`, `demo_restart.py`, `test_qbt_restart.py`): Use `if __name__ == "__main__"` pattern
 - **mypy**: Configured in `pyproject.toml` targeting Python 3.10
+- **Gap**: `QBittorrentRulesManager` has no pytest coverage — only manual scripts
 
 ## Detailed Documentation
 

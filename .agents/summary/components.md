@@ -1,111 +1,61 @@
 # Components
 
-<!-- metadata:type=components, scope=classes -->
-
-## Class Diagram
+## Component Map
 
 ```mermaid
 classDiagram
     class GuardianMonitor {
-        +scraper: GuardianScraper
-        +storage: ShowDataStorage
-        +discord_bot: GuardianDiscordBot?
-        +qbt_manager: QBittorrentRulesManager?
         +check_for_new_shows() bool
-        +run()
-        +test_components()
-        +get_status()
+        +run() bool
+        +get_status() dict
+        +test_components() bool
+        -_save_shows_data(article, shows) bool
+        -_send_discord_notifications(article, shows) bool
+        -_manage_qbittorrent_rules(shows, series_type) None
     }
-
     class GuardianScraper {
-        +base_url: str
-        +series_urls: List[str]
-        +session: requests.Session
-        +EXCLUDED_URL_SUBSTRINGS: tuple
-        +fetch_page(url) BeautifulSoup?
-        +get_series_articles() List[Dict]
-        +get_latest_article_url() str?
-        +parse_show_recommendations(url) List[Dict]
-        -_is_excluded_url(url) bool
-        -_is_seven_best_shows_article(url) bool
-        -_extract_title_from_link(link) str
-        -_extract_date_from_url(url) str?
-        -_parse_show_from_heading(elem) Dict?
-        -_parse_show_from_guardian_heading(elem) Dict?
-        -_parse_show_from_element(elem) Dict?
-        -_parse_shows_from_body(soup) List[Dict]
+        +get_series_articles() list
+        +parse_show_recommendations(url, body_html) list
+        +fetch_page(url) BeautifulSoup
+        -_series_url_to_tag(url) str
+        -_series_type_from_tag(tag) str
+        -_fetch_articles_for_tag(tag, series_type, api_key) list
         -_extract_platform(text) str
+        -_extract_date_from_url(url) str
     }
-
     class ShowDataStorage {
-        +data_dir: Path
-        +last_checked_file: Path
-        +shows_history_file: Path
-        +processed_articles_file: Path
         +is_article_processed(url) bool
-        +add_processed_article(url)
-        +get_processed_articles() List[Dict]
-        +save_shows_data(article, shows)
-        +get_shows_history() List[Dict]
-        +get_shows_by_platform(platform) List[Dict]
-        +search_shows(query) List[Dict]
-        +get_storage_stats() Dict
-        +cleanup_duplicate_history_entries()
-        +cleanup_old_data()
-        +get_last_checked_article() Dict?
-        +update_last_checked_article(article)
-        -_safe_load_json(path, default, type?) Any
-        -_safe_write_json(path, data)
-        -_cleanup_processed_articles()
+        +add_processed_article(...) bool
+        +save_shows_data(...) bool
+        +get_shows_history(limit) list
+        +search_shows(query) list
+        +get_storage_stats() dict
+        -_safe_load_json(path, default) Any
+        -_safe_write_json(path, data) bool
     }
-
     class GuardianDiscordBot {
-        +webhook_url: str?
-        +is_configured() bool
-        +send_new_shows_alert(title, date, url, shows) bool
-        +send_error_notification(error_msg) bool
+        +send_new_shows_alert(...) bool
+        +send_annual_roundup_alert(..., series_type) bool
+        +send_error_notification(...) bool
         +send_test_message() bool
-        -_format_date(date_str) str
     }
-
     class QBittorrentRulesManager {
-        +rules_file: Path
-        +backup_dir: Path
+        +load_rules() dict
+        +save_rules(rules) None
+        +check_existing_rules(title, rules) list
+        +create_rule_template(title, platform) dict
+        +backup_rules() str
         +is_qbittorrent_running() bool
         +close_qbittorrent() bool
         +start_qbittorrent() bool
-        +load_rules() Dict
-        +save_rules(rules)
-        +backup_rules() Path?
-        +get_guardian_shows() List[Dict]
-        +check_existing_rules() Set[str]
-        +clean_title_for_search(title) str
-        +create_rule_template(show) Dict
-        +analyze_shows()
-        +create_missing_rules(apply, auto_qbt)
-        +cleanup_backups()
-        +show_backup_status()
-        -_cleanup_old_backups()
     }
-
     class Config {
-        +project_root: Path
-        +discord_webhook_url: str?
-        +guardian_series_urls: List[str]
-        +setup_logging()
+        +guardian_series_urls list
+        +discord_webhook_url str
+        +request_timeout int
+        +setup_logging() None
         +is_discord_configured() bool
         +get_data_directory_path() Path
-        +get_summary() str
-        -_load_env_file(path?)
-        -_load_config_file(path?)
-        -_validate_config()
-        -_cleanup_old_logs()
-    }
-
-    class LogManager {
-        +log_dir: Path
-        +show_log_status()
-        +cleanup_logs()
     }
 
     GuardianMonitor --> GuardianScraper
@@ -113,28 +63,120 @@ classDiagram
     GuardianMonitor --> GuardianDiscordBot
     GuardianMonitor --> QBittorrentRulesManager
     GuardianMonitor --> Config
-    QBittorrentRulesManager --> ShowDataStorage
 ```
 
-## Component Responsibilities
+---
 
-### GuardianMonitor (`app/main.py`)
-Top-level orchestrator. Initializes all components, runs the check-for-new-shows workflow, provides test/status/config commands. Handles argument parsing for the CLI.
+## `guardian_monitor.py` — CLI Entry Point
 
-### GuardianScraper (`app/scraper.py`)
-HTTP client that fetches Guardian series index pages, identifies article URLs, and parses show recommendations from article HTML. Implements multiple fallback parsing strategies due to inconsistent Guardian article formatting.
+Thin wrapper that maps command-line arguments to `app/main.py`. Does `from app.main import main` and calls it. Handles `--run`, `--test`, `--status`, `--config`, `--qbt-rules`, `--storage` subcommands by delegating to the appropriate `app/` module.
 
-### ShowDataStorage (`app/storage.py`)
-JSON-file-based persistence layer. Manages three data files: article deduplication registry, show history archive, and last-checked pointer. Includes corruption recovery (safe load with fallback), backup-on-write, and automatic cleanup (caps processed articles at 100).
+---
 
-### GuardianDiscordBot (`app/discord_bot.py`)
-Discord webhook client. Formats show recommendations as rich embeds with article metadata and sends to configured channel. Supports error notifications and test messages.
+## `app/main.py` — Orchestrator
 
-### QBittorrentRulesManager (`app/qbittorrent_rules.py`)
-Manages qBittorrent RSS auto-download rules. Reads show history from storage, generates search rules for each title, and writes them to qBittorrent's config file. Handles process lifecycle (close/restart) and config file backup/rollback. Also operates as standalone CLI.
+`GuardianMonitor.__init__` initialises all four components from the `config` singleton. `check_for_new_shows` is the main workflow method — it loops over all unprocessed articles and coordinates scraping, storage, Discord, and qBittorrent.
 
-### Config (`app/config.py`)
-Singleton configuration loader. Merges `config.ini` (application settings) with `.env` (secrets). Provides logging setup with timestamped file rotation.
+**Key routing in `_send_discord_notifications`:**
+```python
+series_type = article.get('series_type', 'weekly')
+if series_type in ('annual_tv', 'annual_film'):
+    discord_bot.send_annual_roundup_alert(..., series_type)
+else:
+    discord_bot.send_new_shows_alert(...)
+```
 
-### LogManager (`app/log_manager.py`)
-Simple log file rotation utility. Keeps maximum 10 log files, provides status reporting and manual cleanup CLI.
+**Key guard in `_manage_qbittorrent_rules`:**
+```python
+if series_type == 'annual_film':
+    return  # skip — no episode structure
+```
+
+---
+
+## `app/scraper.py` — Guardian Content API Client
+
+`get_series_articles` loops over `config.guardian_series_urls`, converts each to an API tag via `_series_url_to_tag`, classifies it via `_series_type_from_tag`, and calls `_fetch_articles_for_tag`. Results are merged into a single list.
+
+**series_type classification logic:**
+- `film/*` tag → `annual_film`
+- tag matches `\d{4}-in-tv` or `best-tv-of-\d{4}` → `annual_tv`
+- anything else → `weekly`
+
+**Article body parsing** uses four cascading strategies (stops at first success):
+1. `h2` headings (`_parse_show_from_guardian_heading`) — normal Guardian format
+2. Numbered `h2`/`h3` headings (`_parse_show_from_heading`)
+3. Bold/strong numbered elements (`_parse_show_from_element`)
+4. Raw text line scan (`_parse_shows_from_body`)
+
+Each parsed show dict: `{title, description, platform, pick_of_the_week}`.
+
+---
+
+## `app/storage.py` — JSON Persistence
+
+Three JSON files in `data/`:
+- `shows_history.json` — list, prepended, indefinite growth
+- `processed_articles.json` — dict with `processed_urls` list (capped at 100) and `articles_info` metadata dict
+- `last_checked.json` — single dict, overwritten on each update
+
+All reads go through `_safe_load_json` (catches `JSONDecodeError`, returns default). All writes go through `_safe_write_json` (creates `.bak` backup before writing).
+
+---
+
+## `app/discord_bot.py` — Webhook Notifications
+
+Uses `discord-webhook` library. Two notification paths:
+
+| Method | Trigger | Colour | Max shows |
+|---|---|---|---|
+| `send_new_shows_alert` | `weekly` articles | `0x052962` Guardian blue | 7 |
+| `send_annual_roundup_alert` | `annual_tv` / `annual_film` | `0x005689` dark blue / `0x8B0000` dark red | 20 |
+
+`send_annual_roundup_alert` omits the `pick_of_the_week` indicator and uses footer "Guardian Annual Roundup Monitor".
+
+---
+
+## `app/qbittorrent_rules.py` — qBittorrent Rule Manager
+
+Manages `~/.config/qBittorrent/rss/download_rules.json`. Because qBittorrent holds an exclusive lock on this file, the workflow is:
+
+```
+is_running? → close → backup → write → restart
+```
+
+Backup files are gzip-compressed, stored in `~/.config/qBittorrent/rss/backups/`, auto-cleaned to keep 10 most recent. On any exception after close, the restart is attempted in the `except` block to avoid leaving qBittorrent closed.
+
+Rule template uses `episodeFilter: "1x1-;"` — only appropriate for TV shows (not films).
+
+---
+
+## `app/config.py` — Config Singleton
+
+`Config.__init__` calls `_load_env_file` (python-dotenv) then `_load_config_file` (configparser). The global singleton is instantiated at module import time:
+
+```python
+_config_instance: Optional['Config'] = None
+
+def get_config() -> 'Config':
+    global _config_instance
+    if _config_instance is None:
+        _config_instance = Config()
+    return _config_instance
+```
+
+`series_urls` is comma-split from `config.ini` — multiple URLs are natively supported. `GUARDIAN_API_KEY` is loaded from `.env` by `app/scraper.py` directly via `os.getenv` (not through the Config class).
+
+---
+
+## Standalone Utilities
+
+| Module | Purpose | How to run |
+|---|---|---|
+| `app/storage_utils.py` | Stats, search, history, cleanup via CLI | `python app/storage_utils.py` |
+| `app/log_manager.py` | Log rotation and status | `python app/log_manager.py` |
+| `app/qbittorrent_rules.py` | Standalone rules management | `python app/qbittorrent_rules.py` |
+| `demo_restart.py` | Manual demo of close/restart cycle | `python demo_restart.py` |
+| `test_qbt_restart.py` | Manual qBittorrent restart test | `python test_qbt_restart.py` |
+| `app/manual_integration_test.py` | Full workflow integration test | `python app/manual_integration_test.py` |
+| `app/test_discord_sample.py` | Discord connectivity test | `python app/test_discord_sample.py` |

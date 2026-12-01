@@ -1,45 +1,65 @@
-# Codebase Information
+# Codebase Info
 
-<!-- metadata:type=overview, scope=project -->
+## Project
 
-## Project Identity
+- **Name:** Guardian Seven Best Shows Monitor
+- **Language:** Python 3.10+
+- **Entry point:** `guardian_monitor.py` (CLI wrapper) → `app/main.py` (orchestrator)
+- **Runtime:** Direct Python via venv; cron-scheduled on the iMac at `/home/andy/Repos/guardian-seven-best-shows-monitor/`
 
-- **Name**: Guardian Seven Best Shows Monitor
-- **Language**: Python (3.14, mypy configured for 3.10 compat)
-- **Type**: CLI automation tool (cron-driven)
-- **License**: Not specified
-- **Repository**: frankenwino/guardian-seven-best-shows-monitor
+## Directory Structure
 
-## Purpose
-
-Monitors The Guardian's weekly "Seven Best Shows to Stream" article series (the only series configured in `config.ini`; films articles are explicitly rejected by the scraper). Scrapes recommendations, persists to JSON, sends Discord notifications, and optionally creates qBittorrent RSS download rules.
+```
+guardian-seven-best-shows-monitor/
+├── guardian_monitor.py          # CLI entry point
+├── app/                         # Python package
+│   ├── main.py                  # GuardianMonitor orchestrator
+│   ├── config.py                # Config singleton (config.ini + .env)
+│   ├── scraper.py               # GuardianScraper (Guardian Content API)
+│   ├── storage.py               # ShowDataStorage (JSON file persistence)
+│   ├── discord_bot.py           # GuardianDiscordBot (webhook notifications)
+│   ├── qbittorrent_rules.py     # QBittorrentRulesManager (also standalone CLI)
+│   ├── log_manager.py           # LogManager (standalone CLI)
+│   ├── storage_utils.py         # Storage CLI utility
+│   ├── manual_integration_test.py
+│   └── test_discord_sample.py
+├── tests/                       # pytest unit + integration tests
+│   ├── conftest.py
+│   ├── test_scraper.py
+│   ├── test_discord_bot.py
+│   ├── test_main.py
+│   ├── test_storage.py
+│   ├── test_integration.py
+│   └── fixtures/
+├── demo_restart.py              # Manual qBittorrent restart demo
+├── test_qbt_restart.py          # Manual qBittorrent restart test
+├── config.ini                   # App settings (tracked in git)
+├── config.ini.example           # Template
+├── .env / .env.example          # Secrets
+├── pyproject.toml               # pytest + mypy config
+├── requirements.txt             # Dependencies
+├── data/                        # JSON persistence (gitignored)
+├── logs/                        # Timestamped logs (gitignored)
+└── specs/                       # Feature specifications
+```
 
 ## Technology Stack
 
 | Layer | Technology |
-|-------|-----------|
-| Language | Python 3.14 |
-| HTTP | requests + BeautifulSoup4 |
-| Notifications | discord-webhook |
-| Config | configparser + python-dotenv |
-| Testing | pytest + mypy |
-| Scheduling | System cron (external) |
-| Process control | subprocess (qBittorrent) |
+|---|---|
+| Language | Python 3.10+ |
+| Guardian data source | Guardian Content API (REST, free key required) |
+| Discord | discord-webhook library |
+| Config | configparser (config.ini) + python-dotenv (.env) |
+| Storage | JSON files via stdlib json |
+| HTML parsing | BeautifulSoup4 |
+| Testing | pytest + unittest.mock |
+| Type checking | mypy (pyproject.toml, Python 3.10 target) |
 
-## Entry Points
+## Key External Services
 
-| Entry Point | Purpose |
-|-------------|---------|
-| `guardian_monitor.py` | Main CLI (run/test/status/config) |
-| `app/qbittorrent_rules.py` | Standalone qBittorrent CLI (analyze/create/status/backups/cleanup) |
-| `app/storage_utils.py` | Storage CLI (stats/search/history/cleanup) |
-| `app/log_manager.py` | Log management CLI (status/cleanup) |
-
-## Project Metrics
-
-| Metric | Value |
-|--------|-------|
-| Source files | 17 prioritized |
-| Classes | 5 main + 6 test |
-| Functions | 135 |
-| Test files | 3 (pytest) + 2 (manual) |
+| Service | Purpose | Key |
+|---|---|---|
+| Guardian Content API | Fetch article listings + body HTML | `GUARDIAN_API_KEY` in `.env` |
+| Discord Webhook | Send notifications | `DISCORD_WEBHOOK_URL` in `.env` |
+| qBittorrent (local) | Create RSS download rules | No key — local process management |

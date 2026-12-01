@@ -1,25 +1,54 @@
 # Data Models
 
-<!-- metadata:type=data-models, scope=json-schemas -->
+## Article Dict (internal, in-memory)
 
-## Data File Schemas
+Returned by `get_series_articles`, passed through the entire pipeline:
 
-### shows_history.json
+```python
+{
+    "url": str,          # e.g. "https://www.theguardian.com/tv-and-radio/2026/nov/27/..."
+    "title": str,        # Guardian article title
+    "date": str,         # "YYYY-MM-DD" extracted from URL
+    "path": str,         # Guardian API id path
+    "body_html": str,    # Full article HTML from API (may be "")
+    "series_tag": str,   # e.g. "tv-and-radio/series/2025-in-tv"
+    "series_type": str,  # "weekly" | "annual_tv" | "annual_film"
+}
+```
 
-Complete archive of all show recommendations ever processed. Grows indefinitely.
+## Show Dict (internal, in-memory and persisted)
+
+Returned by `parse_show_recommendations`, stored in `shows_history.json`:
+
+```python
+{
+    "title": str,              # Show or film title
+    "description": str,        # Up to 500 chars from article
+    "platform": str,           # e.g. "Netflix", "Platform not specified"
+    "pick_of_the_week": bool,  # True if Guardian marked it as pick
+}
+```
+
+---
+
+## JSON Data Files (`data/`)
+
+### `shows_history.json`
+A JSON array, most recent first. No size limit.
 
 ```json
 [
   {
-    "article_url": "https://www.theguardian.com/tv-and-radio/2026/may/29/...",
+    "article_url": "https://www.theguardian.com/...",
     "article_title": "Seven best shows to stream this week",
-    "article_date": "2026-05-29",
-    "processed_at": "2026-05-30T08:30:00",
+    "article_date": "2026-11-27",
+    "saved_at": "2026-11-27T08:35:00.123456",
+    "shows_count": 7,
     "shows": [
       {
         "title": "Show Name",
+        "description": "Brief description.",
         "platform": "Netflix",
-        "description": "Brief description from the article.",
         "pick_of_the_week": true
       }
     ]
@@ -27,129 +56,99 @@ Complete archive of all show recommendations ever processed. Grows indefinitely.
 ]
 ```
 
-### processed_articles.json
-
-Deduplication registry. Auto-capped at 100 entries (oldest removed first).
-
-```json
-[
-  {
-    "url": "https://www.theguardian.com/tv-and-radio/2026/may/29/...",
-    "processed_at": "2026-05-30T08:30:00"
-  }
-]
-```
-
-### last_checked.json
-
-Pointer to the most recently processed article.
+### `processed_articles.json`
+A JSON object (not an array). `processed_urls` capped at 100; oldest dropped when exceeded.
 
 ```json
 {
-  "url": "https://www.theguardian.com/tv-and-radio/2026/may/29/...",
-  "title": "Seven best shows to stream this week",
-  "date": "2026-05-29",
-  "checked_at": "2026-05-30T08:30:00"
+  "processed_urls": [
+    "https://www.theguardian.com/tv-and-radio/2026/nov/27/..."
+  ],
+  "articles_info": {
+    "https://www.theguardian.com/tv-and-radio/2026/nov/27/...": {
+      "title": "Seven best shows...",
+      "date": "2026-11-27",
+      "shows_count": 7,
+      "processed_at": "2026-11-27T08:35:00.123456"
+    }
+  }
 }
 ```
 
-### qBittorrent download_rules.json
-
-qBittorrent's native RSS download rules format (external system config).
+### `last_checked.json`
+A single JSON object, overwritten on each update:
 
 ```json
 {
-  "Rule Name - Show Title": {
-    "addPaused": false,
-    "assignedCategory": "Guardian Shows",
+  "url": "https://www.theguardian.com/tv-and-radio/2026/nov/27/...",
+  "title": "Seven best shows to stream this week",
+  "article_date": "2026-11-27",
+  "checked_at": "2026-11-27T08:35:00.123456",
+  "last_updated": "2026-11-27T08:35:00.123456"
+}
+```
+
+---
+
+## qBittorrent Rule Template
+
+Each entry in `~/.config/qBittorrent/rss/download_rules.json`:
+
+```json
+{
+  "ShowTitle": {
     "enabled": true,
-    "mustContain": "show title search terms",
+    "mustContain": "ShowTitle",
     "mustNotContain": "",
-    "savePath": "",
     "useRegex": false,
-    "episodeFilter": "",
+    "episodeFilter": "1x1-;",
     "smartFilter": false,
     "previouslyMatchedEpisodes": [],
     "affectedFeeds": [],
     "ignoreDays": 0,
-    "lastMatch": ""
+    "lastMatch": "",
+    "addPaused": false,
+    "assignedCategory": "",
+    "savePath": ""
   }
 }
 ```
 
-## Data Relationships
+Note: `episodeFilter: "1x1-;"` is a TV episode pattern. This is why `annual_film` articles skip qBittorrent rule creation.
 
-```mermaid
-erDiagram
-    ARTICLE ||--o{ SHOW : contains
-    ARTICLE {
-        string url PK
-        string title
-        string date
-        string processed_at
-    }
-    SHOW {
-        string title
-        string platform
-        string description
-        boolean pick_of_the_week
-    }
-    PROCESSED_ARTICLE {
-        string url PK
-        string processed_at
-    }
-    LAST_CHECKED {
-        string url
-        string title
-        string date
-        string checked_at
-    }
-    QBITTORRENT_RULE {
-        string name PK
-        boolean enabled
-        string mustContain
-        string assignedCategory
-    }
-    SHOW ||--o| QBITTORRENT_RULE : generates
+---
+
+## config.ini Schema
+
+```ini
+[guardian]
+series_urls = <comma-separated Guardian series page URLs>
+base_url = https://www.theguardian.com
+
+[application]
+send_error_notifications = true|false
+
+[storage]
+data_directory = data
+
+[http]
+request_timeout = 10
+user_agent = <User-Agent string>
+retry_attempts = 3
+retry_delay = 5
+
+[logging]
+log_level = INFO|DEBUG|WARNING|ERROR|CRITICAL
+log_to_file = false|true
+log_file = logs/guardian_monitor.log
 ```
 
-## Internal Data Structures
+## .env Schema
 
-### Article Dict (scraper output)
-```python
-{
-    "url": str,        # Full article URL
-    "title": str,      # Article headline
-    "date": str,       # YYYY-MM-DD extracted from URL
-    "path": str,       # URL path component
-}
+```
+DISCORD_WEBHOOK_URL=https://discord.com/api/webhooks/...
+DISCORD_BOT_TOKEN=...
+GUARDIAN_API_KEY=...
 ```
 
-### Show Dict (parser output)
-```python
-{
-    "title": str,            # Show title
-    "platform": str,         # Streaming platform name
-    "description": str,      # Article's description
-    "pick_of_the_week": bool # True if marked as pick
-}
-```
-
-### Storage Stats Dict
-```python
-{
-    "total_shows": int,
-    "total_articles": int,
-    "platforms": Dict[str, int],    # platform -> count
-    "date_range": {"earliest": str, "latest": str},
-    "processed_articles_count": int,
-}
-```
-
-## File Storage Strategy
-
-- All data in `data/` directory (git-ignored)
-- JSON format with human-readable indentation
-- Atomic writes: write to temp file then rename
-- Backup-on-write for shows_history.json
-- Corruption recovery: returns default on parse failure
+> `GUARDIAN_API_KEY` is read directly by `app/scraper.py` via `os.getenv`, not through the `Config` class.

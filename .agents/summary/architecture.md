@@ -1,125 +1,89 @@
 # Architecture
 
-<!-- metadata:type=architecture, scope=system -->
-
 ## System Overview
 
 ```mermaid
 graph TB
-    subgraph "Entry Points"
+    subgraph "Trigger"
+        CRON[cron Friday 08:30/10:00]
         CLI[guardian_monitor.py]
-        QBT_CLI[qbittorrent_rules.py]
-        STOR_CLI[storage_utils.py]
-        LOG_CLI[log_manager.py]
     end
 
-    subgraph "Core Application"
-        M[GuardianMonitor<br/>Orchestrator]
-        S[GuardianScraper]
-        ST[ShowDataStorage]
-        D[GuardianDiscordBot]
-        Q[QBittorrentRulesManager]
-        C[Config Singleton]
+    subgraph "app/ package"
+        M[GuardianMonitor<br/>main.py]
+        S[GuardianScraper<br/>scraper.py]
+        ST[ShowDataStorage<br/>storage.py]
+        D[GuardianDiscordBot<br/>discord_bot.py]
+        Q[QBittorrentRulesManager<br/>qbittorrent_rules.py]
+        CFG[Config singleton<br/>config.py]
     end
 
-    subgraph "External Systems"
-        GUARDIAN[The Guardian<br/>Website]
-        DISCORD[Discord<br/>Webhook API]
-        QBT[qBittorrent<br/>Process + Config]
+    subgraph "External"
+        GAPI[Guardian Content API]
+        DISCORD[Discord Webhook]
+        QBT[qBittorrent process]
     end
 
     subgraph "Persistence"
         DATA[data/*.json]
-        LOGS[logs/*.log]
+        RULES[~/.config/qBittorrent/rss/download_rules.json]
     end
 
-    CLI --> M
-    QBT_CLI --> Q
-    STOR_CLI --> ST
-    LOG_CLI --> LOGS
-
-    M --> S
-    M --> ST
-    M --> D
-    M --> Q
-    C -.-> M
-    C -.-> S
-    C -.-> D
-
-    S --> GUARDIAN
-    D --> DISCORD
-    Q --> QBT
-    ST --> DATA
+    CRON --> CLI --> M
+    CFG --> M
+    M --> S --> GAPI
+    M --> ST --> DATA
+    M --> D --> DISCORD
+    M --> Q --> QBT
+    Q --> RULES
 ```
 
-## Design Patterns
-
-### Orchestrator Pattern
-`GuardianMonitor` in `app/main.py` coordinates all components. Each component is independently testable and has no cross-dependencies.
-
-### Config Singleton
-`app/config.py` exports a global `config` instance loaded at import time. All modules import from it. Sources: `config.ini` (tracked) + `.env` (secrets).
-
-### Graceful Degradation
-Optional features (Discord, qBittorrent) are checked at runtime. Missing configuration disables the feature rather than crashing.
-
-### Idempotent Execution
-`processed_articles.json` tracks which articles have been processed. Repeated runs are safe — duplicate processing is prevented.
-
-### Cascading Parse Strategies
-The scraper attempts multiple HTML parsing strategies in order, because Guardian article formats vary:
-1. H2 headings with show details
-2. Numbered H2/H3 headings
-3. Bold numbered text patterns
-4. Full body text parsing
-
-### Process Lifecycle Management
-qBittorrent rules require direct file manipulation of qBittorrent's config. The manager implements:
-- Close process (graceful → force)
-- Backup existing config (gzip compressed)
-- Write new rules
-- Restart process
-- Rollback on failure
-
-## Module Dependencies
-
-```mermaid
-graph LR
-    main --> config
-    main --> scraper
-    main --> storage
-    main --> discord_bot
-    main --> qbittorrent_rules
-    scraper --> config
-    discord_bot --> config
-    qbittorrent_rules --> storage
-```
-
-## Data Flow
+## Core Execution Flow
 
 ```mermaid
 sequenceDiagram
-    participant Cron
-    participant Monitor
-    participant Scraper
-    participant Storage
-    participant Discord
-    participant QBT
+    participant cron
+    participant main.py
+    participant scraper.py
+    participant storage.py
+    participant discord_bot.py
+    participant qbittorrent_rules.py
 
-    Cron->>Monitor: Execute
-    Monitor->>Scraper: get_series_articles()
-    Scraper->>Scraper: fetch_page() per series URL
-    Scraper-->>Monitor: articles[]
-    
-    loop Each article
-        Monitor->>Storage: is_article_processed(url)?
-        alt New article
-            Monitor->>Scraper: parse_show_recommendations(url)
-            Scraper-->>Monitor: shows[]
-            Monitor->>Storage: save_shows_data(shows)
-            Monitor->>Storage: add_processed_article(url)
-            Monitor->>Discord: send_new_shows_alert(shows)
-            Monitor->>QBT: create_missing_rules(shows)
-        end
+    cron->>main.py: python guardian_monitor.py
+    main.py->>scraper.py: get_series_articles()
+    scraper.py-->>main.py: list[article dicts with series_tag, series_type]
+
+    loop For each unprocessed article
+        main.py->>storage.py: is_article_processed(url)?
+        storage.py-->>main.py: False
+        main.py->>scraper.py: parse_show_recommendations(url, body_html)
+        scraper.py-->>main.py: list[show dicts]
+        main.py->>storage.py: save_shows_data() + add_processed_article()
+        main.py->>discord_bot.py: send_new_shows_alert() OR send_annual_roundup_alert()
+        main.py->>qbittorrent_rules.py: _manage_qbittorrent_rules(shows, series_type)
     end
 ```
+
+## Series Type Routing
+
+```mermaid
+flowchart TD
+    A[article dict] --> B{series_type?}
+    B -- weekly --> C[send_new_shows_alert\n🎬 Guardian blue embed]
+    B -- annual_tv --> D[send_annual_roundup_alert\n📺 dark blue embed]
+    B -- annual_film --> E[send_annual_roundup_alert\n🎬 dark red embed]
+
+    C --> F{qBittorrent?}
+    D --> F
+    E --> G[skip — film titles\nhave no episode structure]
+    F --> H[create rules per show title]
+```
+
+## Design Principles
+
+- **Single-shot execution:** No persistent process. Designed to be called by cron and exit.
+- **Idempotent:** `processed_articles.json` prevents any article from being processed twice, regardless of how many times the script runs.
+- **Graceful degradation:** Discord and qBittorrent are both optional. Missing webhook URL or unavailable qBittorrent process are logged but don't abort the run.
+- **Config singleton:** `from .config import config` loads once at import time. All modules share the same instance.
+- **API-first scraping:** Article discovery uses the Guardian Content API (reliable, structured). Article body parsing uses BeautifulSoup on the HTML returned by the API's `show-fields=body` parameter — no separate HTTP request to the article page.
+- **Storage safety:** All JSON reads/writes go through `_safe_load_json` / `_safe_write_json` with corruption recovery and `.bak` backup-on-write.

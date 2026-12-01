@@ -1,37 +1,43 @@
 # Review Notes
 
-<!-- metadata:type=review, scope=quality -->
-
 ## Consistency Check
 
-✅ **No inconsistencies found** across documentation files.
+No critical inconsistencies found. The codebase and documentation are aligned.
 
-- Component names match across architecture.md, components.md, and interfaces.md
-- Data model field names align with descriptions in workflows.md
-- CLI commands documented in interfaces.md match entry points in codebase_info.md
-- Dependency versions match requirements.txt
+**Minor items:**
+
+- `GUARDIAN_API_KEY` is loaded directly by `app/scraper.py` via `os.getenv` rather than through the `Config` class. This means it's absent from `config.get_summary()` output and not validated on startup. It fails silently at first API call rather than at init time. Low impact but worth noting if debugging "no articles found" issues.
+
+- `app/discord_bot.py` loads `.env` itself in `__init__` via `load_dotenv`, duplicating what `app/config.py` already does. Harmless but redundant.
+
+- The existing `AGENTS.md` still mentions "HTML parsing, multiple strategies" in the scraper description — this is accurate (the cascading parse strategies remain), but the article *discovery* path changed from HTML scraping to the Guardian Content API. The description could be more precise.
+
+---
 
 ## Completeness Check
 
-### Well-Documented Areas
-- ✅ All 5 main classes fully documented with method signatures
-- ✅ All 4 CLI entry points with commands and flags
-- ✅ All JSON data schemas with examples
-- ✅ Main workflow and qBittorrent workflow with flowcharts
-- ✅ External integrations documented
+**Gaps:**
 
-### Gaps Identified
+**1. No test for `_fetch_articles_for_tag` HTTP error handling**
+The per-tag try/except that lets one failing series not block others is tested indirectly via `test_continues_if_one_series_fails`, but there's no test for the specific 4xx/5xx response case (only network exception is tested).
 
-| Area | Gap | Impact |
-|------|-----|--------|
-| Error handling | Not documented which errors trigger Discord error notifications vs silent logging | Low — code is readable |
-| Config validation | `_validate_config()` rules not enumerated | Low — fail-fast on startup |
-| Scraper strategies | Individual parse method logic not fully traced | Medium — important for debugging parse failures |
-| HTTP retry behavior | `retry_attempts`/`retry_delay` from config.ini referenced but implementation not verified in scraper | Low |
-| Test coverage | No pytest coverage reporting configured | Low — project is small |
+**2. `QBittorrentRulesManager` has no unit tests**
+The entire `app/qbittorrent_rules.py` module (592 lines) is untested by pytest. It's covered only by the manual `demo_restart.py` and `test_qbt_restart.py` scripts. This is the most complex and destructive part of the codebase (closes/restarts a process, writes config files).
 
-### Recommendations
+**3. `guardian_monitor.py` CLI argument mapping is undocumented**
+The top-level CLI in `guardian_monitor.py` maps `--qbt-rules` and `--storage` to their respective standalone CLIs, but the full list of accepted subcommands isn't documented anywhere except the source file itself.
 
-1. **If scraper parsing breaks**: Consult `app/scraper.py` methods `_parse_show_from_heading`, `_parse_show_from_guardian_heading`, `_parse_shows_from_body` — the cascading strategy means new formats need a new strategy function.
-2. **If qBittorrent workflow fails**: Check `show_backup_status()` output and manual `backups` command. Rollback is automatic.
-3. **Processed articles cap**: Currently 100. Change via `cleanup_processed_articles_manual(max_entries=N)` or the storage_utils CLI.
+**4. `app/storage_utils.py` and `app/log_manager.py` are standalone scripts that use `sys.path` manipulation**
+Unlike the rest of `app/`, these two files do `sys.path.insert(0, ...)` to import sibling modules. This is noted in the existing AGENTS.md but not in the detail docs.
+
+**5. `specs/` directory contents are undocumented**
+The `specs/` directory contains feature specifications but is not catalogued anywhere in the documentation.
+
+---
+
+## Recommendations
+
+1. Add `GUARDIAN_API_KEY` loading to `Config._load_env_file` and validation to `_validate_config`, or at minimum log a warning at startup if it's missing.
+2. Add pytest coverage for `QBittorrentRulesManager` using mocked `subprocess` calls.
+3. Document the `specs/` directory contents in `codebase_info.md`.
+4. Consider moving `GUARDIAN_API_KEY` handling into `Config` for consistency with other secrets.

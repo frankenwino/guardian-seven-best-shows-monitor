@@ -1,97 +1,101 @@
 # Workflows
 
-<!-- metadata:type=workflows, scope=processes -->
-
-## Primary Workflow: Check for New Shows
+## 1. Weekly Scheduled Run (Cron)
 
 ```mermaid
 flowchart TD
-    START[Cron triggers guardian_monitor.py] --> INIT[Initialize components]
-    INIT --> FETCH[Fetch series index pages]
-    FETCH --> ARTICLES{Articles found?}
-    ARTICLES -->|No| WARN[Log warning] --> END_EMPTY[Exit 0]
-    ARTICLES -->|Yes| LOOP[For each article]
-    LOOP --> CHECK{Already processed?}
-    CHECK -->|Yes| SKIP[Skip] --> NEXT{More articles?}
-    CHECK -->|No| PARSE[Parse show recommendations]
-    PARSE --> SAVE[Save to shows_history.json]
-    SAVE --> MARK[Mark article as processed]
-    MARK --> DISCORD{Discord configured?}
-    DISCORD -->|Yes| NOTIFY[Send Discord notification]
-    DISCORD -->|No| QBT
-    NOTIFY --> QBT{qBittorrent available?}
-    QBT -->|Yes| RULES[Create download rules]
-    QBT -->|No| NEXT
-    RULES --> NEXT
-    NEXT -->|Yes| LOOP
-    NEXT -->|No| END[Exit 0]
+    A[cron fires\nFriday 08:30] --> B[python guardian_monitor.py]
+    B --> C[GuardianMonitor.__init__\nload config, init components]
+    C --> D[get_series_articles\nGuardian Content API]
+    D --> E{any articles?}
+    E -- No --> F[log warning\nexit]
+    E -- Yes --> G[loop articles]
+    G --> H{is_article_processed?}
+    H -- Yes --> G
+    H -- No --> I[parse_show_recommendations\nusing body_html from API]
+    I --> J{shows found?}
+    J -- No --> G
+    J -- Yes --> K[save_shows_data\nadd_processed_article\nupdate_last_checked]
+    K --> L{series_type?}
+    L -- weekly --> M[send_new_shows_alert\nGuardian blue embed]
+    L -- annual_tv --> N[send_annual_roundup_alert\ndark blue embed]
+    L -- annual_film --> O[send_annual_roundup_alert\ndark red embed]
+    M & N & O --> P{qBittorrent?}
+    P -- annual_film --> Q[skip]
+    P -- weekly/annual_tv --> R[close qBT → backup\n→ write rules → restart]
+    R --> G
 ```
 
-## qBittorrent Rules Creation
+## 2. Article Parsing (Four Strategies)
 
 ```mermaid
 flowchart TD
-    START[create --apply --auto-qbt] --> LOAD[Load show history]
-    LOAD --> EXISTING[Load existing rules]
-    EXISTING --> DIFF[Identify missing rules]
-    DIFF --> ANY{New rules needed?}
-    ANY -->|No| DONE[Print "nothing to add"]
-    ANY -->|Yes| RUNNING{qBittorrent running?}
-    RUNNING -->|Yes| CLOSE[Close qBittorrent gracefully]
-    CLOSE --> CLOSED{Closed OK?}
-    CLOSED -->|No| FORCE[Force kill] --> BACKUP
-    CLOSED -->|Yes| BACKUP[Backup existing config .gz]
-    RUNNING -->|No| BACKUP
-    BACKUP --> WRITE[Write merged rules JSON]
-    WRITE --> RESTART[Start qBittorrent]
-    RESTART --> VERIFY{Started OK?}
-    VERIFY -->|Yes| SUCCESS[Print summary]
-    VERIFY -->|No| ROLLBACK[Restore backup] --> FAIL[Exit error]
+    A[body_html from API] --> B[BeautifulSoup parse]
+    B --> C{h2 headings found?}
+    C -- Yes --> D[_parse_show_from_guardian_heading\nfor each h2]
+    C -- No --> E{numbered h2/h3?}
+    E -- Yes --> F[_parse_show_from_heading]
+    E -- No --> G{bold/strong numbered?}
+    G -- Yes --> H[_parse_show_from_element]
+    G -- No --> I[_parse_shows_from_body\nraw text scan]
+    D & F & H & I --> J[list of show dicts]
 ```
 
-## Scraper Parsing Strategy
+## 3. qBittorrent Rules Update
 
 ```mermaid
-flowchart TD
-    FETCH[Fetch article HTML] --> S1[Strategy 1: H2 headings]
-    S1 --> FOUND1{Shows found?}
-    FOUND1 -->|Yes| DONE[Return shows]
-    FOUND1 -->|No| S2[Strategy 2: Numbered H2/H3]
-    S2 --> FOUND2{Shows found?}
-    FOUND2 -->|Yes| DONE
-    FOUND2 -->|No| S3[Strategy 3: Bold numbered text]
-    S3 --> FOUND3{Shows found?}
-    FOUND3 -->|Yes| DONE
-    FOUND3 -->|No| S4[Strategy 4: Body text parsing]
-    S4 --> DONE
+sequenceDiagram
+    participant main.py
+    participant QBittorrentRulesManager
+    participant qBittorrent process
+    participant download_rules.json
+
+    main.py->>QBittorrentRulesManager: _manage_qbittorrent_rules(shows, 'weekly')
+    QBittorrentRulesManager->>download_rules.json: load_rules()
+    QBittorrentRulesManager->>QBittorrentRulesManager: check_existing_rules() per show
+    QBittorrentRulesManager->>qBittorrent process: close_qbittorrent() (if running)
+    QBittorrentRulesManager->>download_rules.json: backup_rules() → .gz in backups/
+    QBittorrentRulesManager->>download_rules.json: save_rules(new_rules)
+    QBittorrentRulesManager->>qBittorrent process: start_qbittorrent()
+    Note over QBittorrentRulesManager: On exception: attempt restart\nbefore re-raising
 ```
 
-## Storage Cleanup Workflows
+## 4. Adding a New Year's Series
 
-### Processed Articles Cleanup (automatic)
-Triggered on every `add_processed_article()` call when count exceeds 100.
-Removes oldest entries to maintain cap.
+When The Guardian publishes a new annual series (e.g. `2026-in-tv`):
 
-### Log File Cleanup
-Manual or triggered by `config.setup_logging()`:
-- Keeps maximum 10 timestamped log files
-- Deletes oldest when limit exceeded
+1. Uncomment the relevant URL in `config.ini`:
+   ```ini
+   # https://www.theguardian.com/tv-and-radio/series/2026-in-tv
+   ```
+2. The next Friday cron run will pick it up automatically — no code changes needed.
+3. `series_type` is derived from the tag pattern, so routing to the correct Discord embed is automatic.
 
-### qBittorrent Backup Cleanup
-Manual via CLI. Keeps 10 most recent `.json.gz` backup files.
+## 5. Manual Run
 
-## Test Workflow
+```bash
+# Full run with all jitter/pauses skipped (runs immediately)
+python guardian_monitor.py
 
-```mermaid
-flowchart LR
-    A[./guardian_monitor.py test] --> B[Test Scraper<br/>fetch series page]
-    B --> C[Test Storage<br/>read/write JSON]
-    C --> D[Test Discord<br/>send test message]
-    D --> E[Print results]
+# Test all components (hits live APIs, sends a test Discord message)
+python guardian_monitor.py --test
+
+# Check status without running
+python guardian_monitor.py --status
 ```
 
-## Scheduling
+## 6. Storage Maintenance
 
-- **When**: Fridays (Guardian publishes at 08:00 CET)
-- **Recommended cron**: `30 8 * * 5` and `0 10 * * 5` (two checks)
-- **Idempotent**: Safe to run multiple times; processed articles tracked
+```bash
+# View storage statistics
+python app/storage_utils.py --stats
+
+# Search shows history
+python app/storage_utils.py --search "show title"
+
+# Clean up duplicate history entries
+python app/storage_utils.py --cleanup-duplicates
+
+# Reset all data (destructive)
+python app/storage_utils.py --reset
+```
