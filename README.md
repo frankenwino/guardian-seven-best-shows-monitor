@@ -1,6 +1,6 @@
 # Guardian Seven Best Shows Monitor
 
-Automated monitoring for The Guardian's weekly "Seven Best Shows to Stream" series with Discord notifications.
+Automated monitoring for The Guardian's show recommendation series with Discord notifications. Tracks weekly "Seven Best Shows to Stream" articles and annual best-of-year TV and film roundups. Saves show data to JSON and optionally creates qBittorrent RSS download rules.
 
 ## Quick Setup
 
@@ -10,41 +10,106 @@ git clone <repository-url>
 cd guardian-seven-best-shows-monitor
 python3 -m venv venv
 source venv/bin/activate
-pip install -r app/requirements.txt
+pip install -r requirements.txt
 
-# 2. Configure Discord webhook
+# 2. Configure secrets
 cp .env.example .env
-# Edit .env and add your Discord webhook URL
+# Edit .env — add DISCORD_WEBHOOK_URL and GUARDIAN_API_KEY
 
 # 3. Test
-./guardian_monitor.py test
+python guardian_monitor.py --test
 
 # 4. Run
-./guardian_monitor.py
+python guardian_monitor.py
 ```
+
+## Secrets (`.env`)
+
+```env
+# Discord webhook URL (required for notifications)
+DISCORD_WEBHOOK_URL=https://discord.com/api/webhooks/YOUR_WEBHOOK_ID/YOUR_TOKEN
+
+# Guardian Content API key (required — free at open-platform.theguardian.com/access)
+GUARDIAN_API_KEY=your_guardian_api_key_here
+
+# Discord bot token (only needed for bulk-delete channel messages feature)
+DISCORD_BOT_TOKEN=your_bot_token_here
+```
+
+**Getting a Guardian API key:** Register at [open-platform.theguardian.com/access](https://open-platform.theguardian.com/access). The free developer tier allows 12 calls/second and 5,000 calls/day — well within what this tool needs.
+
+**Getting a Discord webhook URL:** Server Settings → Integrations → Webhooks → New Webhook → copy URL.
 
 ## Commands
 
 ```bash
-./guardian_monitor.py          # Check for new shows
-./guardian_monitor.py test     # Test all components
-./guardian_monitor.py status   # Show current status
-./guardian_monitor.py config   # Show configuration
+python guardian_monitor.py           # Check for new shows (default)
+python guardian_monitor.py --test    # Test all components
+python guardian_monitor.py --status  # Show current status
+python guardian_monitor.py --config  # Show loaded configuration
+```
+
+## Scheduling
+
+The Guardian publishes every Friday at 08:00 CET. Add to crontab (`crontab -e`):
+
+```bash
+# Two Friday checks (recommended)
+30 8 * * 5 /path/to/project/venv/bin/python /path/to/project/guardian_monitor.py
+0 10 * * 5 /path/to/project/venv/bin/python /path/to/project/guardian_monitor.py
+```
+
+The same cron job handles weekly articles and annual best-of-year roundups — no separate schedule needed. Annual roundup articles (published in December) are picked up on the first Friday run after they appear.
+
+## Monitored Series
+
+Configured in `config.ini` under `series_urls` (comma-separated). Three series are active by default:
+
+| Series | Type | Discord embed |
+|---|---|---|
+| Seven Best Shows to Stream This Week | `weekly` | 🎬 Guardian blue, 7 shows |
+| Best TV of 2025 | `annual_tv` | 📺 Dark blue, up to 20 titles |
+| Best Films of 2025 | `annual_film` | 🎬 Dark red, up to 20 titles |
+
+To add next year's series, uncomment the relevant lines in `config.ini` when The Guardian publishes them.
+
+**Note:** qBittorrent rules are created for `weekly` and `annual_tv` articles. Film roundups (`annual_film`) are skipped — film titles don't follow TV episode naming conventions.
+
+## App Settings (`config.ini`)
+
+```ini
+[guardian]
+series_urls =
+    https://www.theguardian.com/tv-and-radio/series/the-seven-best-shows-to-stream-this-week,
+    https://www.theguardian.com/tv-and-radio/series/2025-in-tv,
+    https://www.theguardian.com/film/series/best-films-of-2025
+
+[application]
+send_error_notifications = true
+
+[storage]
+data_directory = data
+
+[http]
+request_timeout = 10
+retry_attempts = 3
+
+[logging]
+log_level = INFO
+log_to_file = false
+log_file = logs/guardian_monitor.log
 ```
 
 ## qBittorrent Integration
 
-Automatically create download rules for Guardian shows:
+Automatically creates RSS download rules for TV shows found in Guardian articles:
 
 ```bash
-# Analyze shows vs existing qBittorrent rules
+# Analyse shows vs existing qBittorrent rules
 python app/qbittorrent_rules.py analyze
 
 # Preview rules that would be created
 python app/qbittorrent_rules.py create
-
-# Create rules (manual qBittorrent management - close qBittorrent first!)
-python app/qbittorrent_rules.py create --apply
 
 # Create rules with automatic qBittorrent management
 python app/qbittorrent_rules.py create --apply --auto-qbt
@@ -59,158 +124,80 @@ python app/qbittorrent_rules.py backups
 python app/qbittorrent_rules.py cleanup
 ```
 
-**Note**: Rules are created enabled and ready to download. Disable them in qBittorrent UI if you want to review first.
-
-## Scheduling (Recommended)
-
-The Guardian publishes every Friday at 08:00 CET. Add to crontab:
-
-```bash
-# Two Friday checks (recommended)
-30 8 * * 5 /path/to/project/venv/bin/python /path/to/project/guardian_monitor.py
-0 10 * * 5 /path/to/project/venv/bin/python /path/to/project/guardian_monitor.py
-```
-
-## Configuration
-
-### Discord Setup
-1. Server Settings → Integrations → Webhooks → Create New
-2. Copy webhook URL to `.env` file
-3. For bulk message deletion, also add your bot token (Discord Developer Portal → Your App → Bot → Reset Token)
-
-```env
-DISCORD_WEBHOOK_URL=https://discord.com/api/webhooks/YOUR_WEBHOOK_ID/YOUR_TOKEN
-DISCORD_BOT_TOKEN=your_bot_token_here
-```
-
-`DISCORD_WEBHOOK_URL` is required. `DISCORD_BOT_TOKEN` is only needed if you use the bulk-delete channel messages feature.
-
-### App Settings (`config.ini`)
-```ini
-[guardian]
-series_url = https://www.theguardian.com/tv-and-radio/series/the-seven-best-shows-to-stream-this-week
-
-[application]
-send_error_notifications = true
-
-[storage]
-data_directory = data
-
-[logging]
-log_level = INFO
-log_to_file = false
-log_file = logs/guardian_monitor.log
-```
-
-### Log Management
-When `log_to_file = true`, each run creates a timestamped log file and automatically keeps only the 10 most recent:
-
-```bash
-# View log files status
-python app/log_manager.py status
-
-# Clean up old log files manually
-python app/log_manager.py cleanup
-```
-
-**Log files**: `logs/guardian_monitor_YYYYMMDD_HHMMSS.log`
+Rules are created enabled and ready to download. qBittorrent must be closed to write its config — the tool handles this automatically with `--auto-qbt`, including backup and rollback on failure.
 
 ## Data Storage
 
-- `data/shows_history.json` - Complete archive of all show recommendations
-- `data/processed_articles.json` - Prevents duplicate processing
-- `data/last_checked.json` - Last processed article info
-
-**Archive grows indefinitely** - builds comprehensive multi-year database.
-
-## Discord Notifications
-
-Rich embeds with:
-- Article title and publication date
-- Direct link to Guardian article
-- Show details: title, platform, description
-- ⭐ "Pick of the week" indicator
-
-## Troubleshooting
-
-**"Discord webhook not configured"**
-- Set `DISCORD_WEBHOOK_URL` in `.env` file
-
-**"No articles found"**
-- Check internet connection
-- Run `./guardian_monitor.py test`
-
-**Permission denied**
-- `chmod +x guardian_monitor.py`
-
-## Storage Management
+| File | Purpose | Retention |
+|---|---|---|
+| `data/shows_history.json` | Complete archive of all shows | Indefinite |
+| `data/processed_articles.json` | Prevents duplicate processing | Auto-capped at 100 entries |
+| `data/last_checked.json` | Last processed article reference | Single entry |
 
 ```bash
 # View statistics
 python app/storage_utils.py stats
 
-# Search shows
+# Search shows history
 python app/storage_utils.py search "netflix"
 
-# View history
+# View recent history
 python app/storage_utils.py history --limit 10
 
-# Clean up old processed articles (keeps 100 most recent)
+# Clean up old processed articles
 python app/storage_utils.py cleanup-articles --max 100
 ```
 
-### Disk Space Optimizations
+## Log Management
 
-**Automatic optimizations:**
-- **Processed articles cleanup**: Keeps only 100 most recent articles (prevents unbounded growth)
-- **qBittorrent backup compression**: ~96% size reduction with gzip compression
-- **Log file rotation**: Maximum 10 timestamped log files
-- **Backup file rotation**: Maximum 10 backup files
+When `log_to_file = true` in `config.ini`, each run creates a timestamped log file. Automatically keeps only the 10 most recent.
 
-**Manual cleanup commands:**
 ```bash
-# Clean up old processed articles
-python app/storage_utils.py cleanup-articles
-
-# Clean up old backup files  
-python app/qbittorrent_rules.py cleanup
-
-# Clean up old log files
-python app/log_manager.py cleanup
+python app/log_manager.py status   # View log files
+python app/log_manager.py cleanup  # Remove old logs
 ```
+
+## Troubleshooting
+
+**"No articles found"**
+- Check that `GUARDIAN_API_KEY` is set in `.env`
+- Verify the key is valid at [open-platform.theguardian.com](https://open-platform.theguardian.com)
+- Run `python guardian_monitor.py --test`
+
+**"Discord webhook not configured"**
+- Set `DISCORD_WEBHOOK_URL` in `.env`
+
+**Permission denied running guardian_monitor.py**
+- Use `python guardian_monitor.py` rather than `./guardian_monitor.py`, or `chmod +x guardian_monitor.py`
 
 ## Demo & Test Scripts
 
-These scripts interact with real processes and services. Use them for manual verification only.
+These perform real actions (close/start qBittorrent, send Discord messages). Use for manual verification only — not automated tests.
 
-| Script | Purpose | Prerequisites |
-|--------|---------|---------------|
-| `demo_restart.py` | Demonstrates the qBittorrent close/restart workflow that occurs when new shows are found | qBittorrent installed |
-| `test_qbt_restart.py` | Verifies qBittorrent process control (start/stop) works correctly | qBittorrent installed |
-| `app/test_discord_sample.py` | Sends sample show notifications to Discord for visual verification | `DISCORD_WEBHOOK_URL` configured in `.env` |
+| Script | Purpose |
+|---|---|
+| `demo_restart.py` | Demonstrates the qBittorrent close/restart workflow |
+| `test_qbt_restart.py` | Verifies qBittorrent process control works |
+| `app/test_discord_sample.py` | Sends sample show notifications to Discord |
 
 ```bash
-# Demo qBittorrent restart workflow
 python demo_restart.py
-
-# Test qBittorrent process control
 python test_qbt_restart.py
-
-# Send sample Discord notifications
 python app/test_discord_sample.py
 ```
-
-⚠️ These scripts perform real actions (close/start qBittorrent, send Discord messages). They are not automated tests.
 
 ## Project Structure
 
 ```
 guardian-seven-best-shows-monitor/
-├── app/                    # Application code
-├── data/                   # JSON storage (ignored in git)
-├── logs/                   # Log files (ignored in git)
-├── guardian_monitor.py     # Main CLI script
-├── config.ini             # App configuration
-├── .env                   # Discord webhook (ignored in git)
-└── README.md              # This file
+├── app/                    # Application package
+├── tests/                  # pytest unit and integration tests
+├── data/                   # JSON storage (gitignored)
+├── logs/                   # Log files (gitignored)
+├── specs/                  # Feature specifications
+├── guardian_monitor.py     # CLI entry point
+├── config.ini              # App configuration
+├── .env                    # Secrets (gitignored)
+├── .env.example            # Secrets template
+└── requirements.txt        # Python dependencies
 ```
