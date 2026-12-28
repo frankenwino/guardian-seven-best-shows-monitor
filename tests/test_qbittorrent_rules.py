@@ -252,14 +252,20 @@ class TestLoadAndSaveRules:
 
 
 class TestBackupRules:
-    def test_backup_creates_gz_file(self, manager):
-        backup_path = manager.backup_rules()
-        assert backup_path.exists()
-        assert backup_path.suffix == ".gz"
+    def test_backup_creates_snapshot_directory(self, manager):
+        snapshot = manager.backup_rules()
+        assert snapshot.exists()
+        assert snapshot.is_dir()
 
-    def test_backup_is_valid_gzip(self, manager):
-        backup_path = manager.backup_rules()
-        with gzip.open(backup_path, "rb") as f:
+    def test_backup_snapshot_contains_rules_gz(self, manager):
+        snapshot = manager.backup_rules()
+        rules_gz = snapshot / "download_rules.json.gz"
+        assert rules_gz.exists()
+
+    def test_backup_rules_gz_is_valid_gzip(self, manager):
+        snapshot = manager.backup_rules()
+        rules_gz = snapshot / "download_rules.json.gz"
+        with gzip.open(rules_gz, "rb") as f:
             content = json.loads(f.read())
         assert "Existing Show" in content
 
@@ -270,8 +276,8 @@ class TestBackupRules:
             m.backup_rules()
 
     def test_old_backups_cleaned_up(self, manager):
-        # Create 12 backups — should keep only 10
+        # Create 12 snapshots — should keep only 10
         for _ in range(12):
             manager.backup_rules()
-        backup_files = list(manager.backup_dir.glob("download_rules_backup_*.json.gz"))
-        assert len(backup_files) <= 10
+        snapshots = [d for d in manager.backup_dir.iterdir() if d.is_dir()]
+        assert len(snapshots) <= 10

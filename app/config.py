@@ -160,8 +160,8 @@ class Config:
                 
                 logging.info(f"Logging to file: {timestamped_log}")
                 
-                # Clean up old log files (keep only 10 most recent)
-                self._cleanup_old_logs(log_dir)
+                # Clean up old log files (keep only 100 most recent)
+                self._cleanup_old_logs(log_dir, max_logs=100)
                 
             except Exception as e:
                 logging.error(f"Failed to setup file logging: {e}")

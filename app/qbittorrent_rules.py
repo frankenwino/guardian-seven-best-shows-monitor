@@ -28,10 +28,10 @@ class QBittorrentRulesManager:
             # Default qBittorrent config path
             home = Path.home()
             self.rules_file = home / ".config" / "qBittorrent" / "rss" / "download_rules.json"
+            self.backup_dir = home / ".config" / "qBittorrent" / "rss" / "backups"
         else:
             self.rules_file = Path(rules_file_path)
-        
-        self.backup_dir = Path.home() / ".config" / "qBittorrent" / "rss" / "backups"
+            self.backup_dir = self.rules_file.parent / "backups"
         self.backup_dir.mkdir(exist_ok=True)
     
     def is_qbittorrent_running(self) -> bool:
@@ -113,155 +113,128 @@ class QBittorrentRulesManager:
             return False
         
     def backup_rules(self) -> Path:
-        """Create a compressed backup of the current rules file."""
+        """Create a timestamped backup directory containing compressed copies of all
+        three config files: download_rules.json, feeds.json, and categories.json."""
         if not self.rules_file.exists():
             raise FileNotFoundError(f"Rules file not found: {self.rules_file}")
-        
+
         timestamp = datetime.now().strftime("%Y%m%d_%H%M%S")
-        backup_file = self.backup_dir / f"download_rules_backup_{timestamp}.json.gz"
-        
-        # Create compressed backup
-        with open(self.rules_file, 'rb') as f_in:
-            with gzip.open(backup_file, 'wb') as f_out:
-                shutil.copyfileobj(f_in, f_out)
-        
-        logger.info(f"Compressed backup created: {backup_file}")
-        
-        # Clean up old backups - keep only 10 most recent
+        backup_snapshot_dir = self.backup_dir / timestamp
+        backup_snapshot_dir.mkdir(parents=True, exist_ok=True)
+
+        qbt_config = Path.home() / ".config" / "qBittorrent"
+        files_to_backup = [
+            self.rules_file,
+            qbt_config / "rss" / "feeds.json",
+            qbt_config / "categories.json",
+        ]
+
+        for src in files_to_backup:
+            if src.exists():
+                dest = backup_snapshot_dir / (src.name + ".gz")
+                with open(src, 'rb') as f_in:
+                    with gzip.open(dest, 'wb') as f_out:
+                        shutil.copyfileobj(f_in, f_out)
+                logger.info(f"Backed up {src.name} → {dest}")
+            else:
+                logger.warning(f"Skipping backup of missing file: {src}")
+
+        # Clean up old backup snapshots - keep only 10 most recent
         self._cleanup_old_backups()
-        
-        return backup_file
-    
+
+        return backup_snapshot_dir
+
     def _cleanup_old_backups(self, max_backups: int = 10) -> None:
-        """Clean up old backup files, keeping only the most recent ones."""
+        """Remove oldest backup snapshot directories beyond max_backups."""
         try:
-            # Get all backup files (both compressed and uncompressed)
-            backup_patterns = ["download_rules_backup_*.json", "download_rules_backup_*.json.gz"]
-            backup_files = []
-            for pattern in backup_patterns:
-                backup_files.extend(list(self.backup_dir.glob(pattern)))
-            
-            if len(backup_files) <= max_backups:
-                return  # No cleanup needed
-            
-            # Sort by modification time (newest first)
-            backup_files.sort(key=lambda f: f.stat().st_mtime, reverse=True)
-            
-            # Keep only the most recent max_backups files
-            files_to_keep = backup_files[:max_backups]
-            files_to_delete = backup_files[max_backups:]
-            
-            # Delete old backup files
-            deleted_count = 0
-            for backup_file in files_to_delete:
-                try:
-                    backup_file.unlink()
-                    deleted_count += 1
-                    logger.info(f"Deleted old backup: {backup_file.name}")
-                except Exception as e:
-                    logger.warning(f"Failed to delete backup {backup_file.name}: {e}")
-            
-            if deleted_count > 0:
-                logger.info(f"Cleaned up {deleted_count} old backup files, kept {len(files_to_keep)} most recent")
-                
+            snapshots = sorted(
+                [d for d in self.backup_dir.iterdir() if d.is_dir()],
+                key=lambda d: d.stat().st_mtime,
+                reverse=True,
+            )
+
+            to_delete = snapshots[max_backups:]
+            for snapshot in to_delete:
+                shutil.rmtree(snapshot)
+                logger.info(f"Deleted old backup snapshot: {snapshot.name}")
+
+            if to_delete:
+                logger.info(f"Cleaned up {len(to_delete)} old snapshots, kept {min(len(snapshots), max_backups)}")
+
         except Exception as e:
             logger.warning(f"Error during backup cleanup: {e}")
     
     def show_backup_status(self) -> None:
-        """Show status of backup files."""
+        """Show status of backup snapshots."""
         try:
-            # Get all backup files (both compressed and uncompressed)
-            backup_patterns = ["download_rules_backup_*.json", "download_rules_backup_*.json.gz"]
-            backup_files = []
-            for pattern in backup_patterns:
-                backup_files.extend(list(self.backup_dir.glob(pattern)))
-            
-            print("=== qBittorrent Rules Backup Status ===")
+            snapshots = sorted(
+                [d for d in self.backup_dir.iterdir() if d.is_dir()],
+                key=lambda d: d.stat().st_mtime,
+                reverse=True,
+            )
+
+            print("=== qBittorrent Config Backup Status ===")
             print(f"Backup directory: {self.backup_dir}")
-            print(f"Total backup files: {len(backup_files)}")
-            
-            if not backup_files:
-                print("No backup files found")
+            print(f"Snapshots: {len(snapshots)} (max 10 kept)")
+
+            if not snapshots:
+                print("No backups found")
                 return
-            
-            # Sort by modification time (newest first)
-            backup_files.sort(key=lambda f: f.stat().st_mtime, reverse=True)
-            
-            # Calculate total size and compression stats
-            total_size = sum(f.stat().st_size for f in backup_files)
-            total_size_mb = total_size / (1024 * 1024)
-            
-            compressed_files = [f for f in backup_files if f.name.endswith('.gz')]
-            uncompressed_files = [f for f in backup_files if not f.name.endswith('.gz')]
-            
-            print(f"Total size: {total_size_mb:.2f} MB")
-            print(f"Compressed files: {len(compressed_files)}")
-            print(f"Uncompressed files: {len(uncompressed_files)}")
-            print(f"Max backups kept: 10")
-            
-            if len(backup_files) > 10:
-                print(f"⚠️  {len(backup_files) - 10} old backups can be cleaned up")
+
+            if len(snapshots) > 10:
+                print(f"⚠️  {len(snapshots) - 10} old snapshots can be cleaned up")
             else:
-                print("✅ Backup count within limit")
-            
-            print("\nRecent backup files:")
-            for i, backup_file in enumerate(backup_files[:5]):  # Show 5 most recent
-                size_kb = backup_file.stat().st_size / 1024
-                mtime = datetime.fromtimestamp(backup_file.stat().st_mtime)
-                compression_info = " (compressed)" if backup_file.name.endswith('.gz') else " (uncompressed)"
-                print(f"  {i+1}. {backup_file.name} ({size_kb:.1f} KB{compression_info}, {mtime.strftime('%Y-%m-%d %H:%M:%S')})")
-            
-            if len(backup_files) > 5:
-                print(f"  ... and {len(backup_files) - 5} more")
-                
+                print("✅ Snapshot count within limit")
+
+            print("\nRecent snapshots:")
+            for i, snapshot in enumerate(snapshots[:5]):
+                files = list(snapshot.glob("*.gz"))
+                total_kb = sum(f.stat().st_size for f in files) / 1024
+                mtime = datetime.fromtimestamp(snapshot.stat().st_mtime)
+                file_names = ", ".join(f.name for f in sorted(files))
+                print(f"  {i+1}. {snapshot.name}  ({total_kb:.1f} KB, {mtime.strftime('%Y-%m-%d %H:%M:%S')})")
+                print(f"       {file_names}")
+
+            if len(snapshots) > 5:
+                print(f"  ... and {len(snapshots) - 5} more")
+
         except Exception as e:
             logger.error(f"Error showing backup status: {e}")
     
     def cleanup_backups(self, max_backups: int = 10) -> None:
-        """Manually clean up old backup files."""
+        """Manually remove old backup snapshots beyond max_backups."""
         try:
-            # Get all backup files (both compressed and uncompressed)
-            backup_patterns = ["download_rules_backup_*.json", "download_rules_backup_*.json.gz"]
-            backup_files = []
-            for pattern in backup_patterns:
-                backup_files.extend(list(self.backup_dir.glob(pattern)))
-            
-            print("=== Cleaning Up Old Backup Files ===")
-            print(f"Found {len(backup_files)} backup files")
-            
-            if len(backup_files) <= max_backups:
-                print(f"✅ Only {len(backup_files)} files found, no cleanup needed (max: {max_backups})")
+            snapshots = sorted(
+                [d for d in self.backup_dir.iterdir() if d.is_dir()],
+                key=lambda d: d.stat().st_mtime,
+                reverse=True,
+            )
+
+            print("=== Cleaning Up Old Backup Snapshots ===")
+            print(f"Found {len(snapshots)} snapshots")
+
+            if len(snapshots) <= max_backups:
+                print(f"✅ Only {len(snapshots)} snapshots found, no cleanup needed (max: {max_backups})")
                 return
-            
-            # Sort by modification time (newest first)
-            backup_files.sort(key=lambda f: f.stat().st_mtime, reverse=True)
-            
-            files_to_keep = backup_files[:max_backups]
-            files_to_delete = backup_files[max_backups:]
-            
-            print(f"Keeping {len(files_to_keep)} most recent files")
-            print(f"Deleting {len(files_to_delete)} old files:")
-            
+
+            to_keep = snapshots[:max_backups]
+            to_delete = snapshots[max_backups:]
+
+            print(f"Keeping {len(to_keep)} most recent, deleting {len(to_delete)}:")
+
             deleted_count = 0
             freed_space = 0
-            
-            for backup_file in files_to_delete:
+            for snapshot in to_delete:
                 try:
-                    file_size = backup_file.stat().st_size
-                    compression_info = " (compressed)" if backup_file.name.endswith('.gz') else " (uncompressed)"
-                    backup_file.unlink()
+                    freed_space += sum(f.stat().st_size for f in snapshot.glob("*.gz"))
+                    shutil.rmtree(snapshot)
                     deleted_count += 1
-                    freed_space += file_size
-                    print(f"  ✅ Deleted: {backup_file.name}{compression_info}")
+                    print(f"  ✅ Deleted: {snapshot.name}")
                 except Exception as e:
-                    print(f"  ❌ Failed to delete {backup_file.name}: {e}")
-            
-            freed_space_mb = freed_space / (1024 * 1024)
-            print(f"\n🎉 Cleanup complete:")
-            print(f"   Deleted: {deleted_count} files")
-            print(f"   Freed space: {freed_space_mb:.2f} MB")
-            print(f"   Remaining: {len(files_to_keep)} backup files")
-            
+                    print(f"  ❌ Failed to delete {snapshot.name}: {e}")
+
+            print(f"\n🎉 Cleanup complete: deleted {deleted_count} snapshots, freed {freed_space / 1024:.1f} KB")
+
         except Exception as e:
             logger.error(f"Error during manual backup cleanup: {e}")
     

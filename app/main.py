@@ -242,7 +242,7 @@ class GuardianMonitor:
                     raise Exception("Failed to close qBittorrent")
 
             backup_file = self.qbt_manager.backup_rules()
-            self.logger.info(f"Created backup: {backup_file}")
+            self.logger.info(f"Created backup snapshot: {backup_file}")
 
             new_rules = existing_rules.copy()
             created_count = 0
