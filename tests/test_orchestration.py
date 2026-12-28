@@ -185,11 +185,16 @@ class TestCheckForNewShows:
         monitor.storage.add_processed_article.return_value = True
         monitor.storage.update_last_checked_article.return_value = True
         monitor.discord_bot.send_annual_roundup_alert.return_value = True
+        monitor.qbt_manager.load_rules.return_value = {}
+        monitor.qbt_manager.check_existing_rules.return_value = []
+        monitor.qbt_manager.is_qbittorrent_running.return_value = False
+        monitor.qbt_manager.backup_rules.return_value = "/tmp/backup.json.gz"
+        monitor.qbt_manager.create_film_rule_template.return_value = {"enabled": True}
 
         monitor.check_for_new_shows()
 
-        # qBt load_rules must never be called for film articles
-        monitor.qbt_manager.load_rules.assert_not_called()
+        # qBt load_rules is called — film articles now create film rules
+        monitor.qbt_manager.load_rules.assert_called_once()
 
 
 # ── _save_shows_data ──────────────────────────────────────────────────────────

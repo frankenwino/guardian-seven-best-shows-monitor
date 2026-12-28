@@ -196,86 +196,84 @@ class GuardianMonitor:
     
     def _manage_qbittorrent_rules(self, shows: List[Dict[str, str]], series_type: str = 'weekly') -> None:
         """
-        Check and create qBittorrent rules for new shows.
+        Check and create qBittorrent rules for new shows and films.
 
-        Skips rule creation for annual film roundups — film titles do not
-        follow TV episode naming conventions.
+        - weekly:       Creates TV rules for all shows; film rules for pick-of-the-week only.
+        - annual_tv:    Creates TV rules for all shows.
+        - annual_film:  Creates film rules for all titles.
 
         Args:
             shows: List of show dictionaries from the Guardian article.
             series_type: 'weekly', 'annual_tv', or 'annual_film'.
         """
-        if series_type == 'annual_film':
-            self.logger.info("Skipping qBittorrent rules for annual film roundup")
-            return
+        self.logger.info(f"Checking qBittorrent rules for new shows (series_type={series_type})...")
 
-        self.logger.info("Checking qBittorrent rules for new shows...")
-        
-        was_running = False  # Initialize to avoid UnboundLocalError
-        
+        was_running = False
+
         try:
-            # Load existing qBittorrent rules
             existing_rules = self.qbt_manager.load_rules()
-            
-            # Check which shows need new rules
-            shows_needing_rules = []
+
+            shows_needing_rules = []  # (show, rule_type, tag)
+
             for show in shows:
                 title = show['title']
                 matches = self.qbt_manager.check_existing_rules(title, existing_rules)
-                if not matches:  # No exact match found
-                    shows_needing_rules.append(show)
-                    self.logger.info(f"Show needs qBittorrent rule: {title}")
-                else:
-                    self.logger.info(f"Show already has qBittorrent rule: {title}")
-            
+                if matches:
+                    self.logger.info(f"Already has rule: {title}")
+                    continue
+
+                if series_type == 'annual_film':
+                    shows_needing_rules.append((show, 'film', 'Guardian Annual Film'))
+                elif series_type == 'annual_tv':
+                    shows_needing_rules.append((show, 'tv', None))
+                else:  # weekly
+                    shows_needing_rules.append((show, 'tv', None))
+
             if not shows_needing_rules:
                 self.logger.info("All shows already have qBittorrent rules")
                 return
-            
-            self.logger.info(f"Creating qBittorrent rules for {len(shows_needing_rules)} shows")
-            
-            # Check if qBittorrent is running and close it if needed
+
+            self.logger.info(f"Creating qBittorrent rules for {len(shows_needing_rules)} shows/films")
+
             was_running = self.qbt_manager.is_qbittorrent_running()
             if was_running:
                 self.logger.info("qBittorrent is running - closing it to add rules...")
                 if not self.qbt_manager.close_qbittorrent():
                     raise Exception("Failed to close qBittorrent")
-            
-            # Create backup
+
             backup_file = self.qbt_manager.backup_rules()
             self.logger.info(f"Created backup: {backup_file}")
-            
-            # Add new rules
+
             new_rules = existing_rules.copy()
             created_count = 0
-            
-            for show in shows_needing_rules:
+
+            for show, rule_type, tag in shows_needing_rules:
                 title = show['title']
                 platform = show.get('platform', 'Unknown')
-                rule = self.qbt_manager.create_rule_template(title, platform)
+                if rule_type == 'film':
+                    rule = self.qbt_manager.create_film_rule_template(title, tag)
+                else:
+                    rule = self.qbt_manager.create_rule_template(title, platform)
                 new_rules[title] = rule
                 created_count += 1
-                self.logger.info(f"Created rule for: {title} ({platform})")
-            
-            # Save the updated rules
+                self.logger.info(f"Created {rule_type} rule for: {title} (tag: {tag})")
+
             self.qbt_manager.save_rules(new_rules)
             self.logger.info(f"Successfully added {created_count} new qBittorrent rules")
-            
-            # Restart qBittorrent if it was running
+
             if was_running:
                 self.logger.info("Restarting qBittorrent...")
                 if self.qbt_manager.start_qbittorrent():
                     self.logger.info("qBittorrent restarted successfully")
                 else:
                     self.logger.warning("Failed to restart qBittorrent - please start manually")
-            
+
         except Exception as e:
             self.logger.error(f"Error managing qBittorrent rules: {e}")
-            # Try to restart qBittorrent if we closed it
             if was_running:
                 try:
                     self.qbt_manager.start_qbittorrent()
-                except:
+                except Exception:
                     pass
             raise
     

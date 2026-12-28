@@ -95,7 +95,10 @@ class TestCreateRuleTemplate:
     def test_affected_feeds(self, manager):
         rule = manager.create_rule_template("My New Show")
         assert "https://eztv.re/ezrss.xml" in rule["affectedFeeds"]
+        assert "https://myrss.org/eztv" in rule["affectedFeeds"]
+        assert "https://predb.me/?cats=tv-hd&rss=1" in rule["affectedFeeds"]
         assert "https://www.torrentfunk.com/television/rss.xml" in rule["affectedFeeds"]
+        assert len(rule["affectedFeeds"]) == 4
 
     def test_episode_filter(self, manager):
         rule = manager.create_rule_template("My New Show")
@@ -119,6 +122,80 @@ class TestCreateRuleTemplate:
         assert rule["savePath"].endswith("Agatha Christie's Poirot")
 
 
+class TestCreateFilmRuleTemplate:
+    def test_assigned_category_is_films(self, manager):
+        rule = manager.create_film_rule_template("Some Great Film")
+        assert rule["assignedCategory"] == "Films"
+        assert rule["torrentParams"]["category"] == "Films"
+
+    def test_save_path_includes_films_category_and_title(self, manager):
+        rule = manager.create_film_rule_template("Some Great Film")
+        assert rule["savePath"] == str(Path.home() / "Torrents/Complete/Films/Some Great Film")
+
+    def test_torrent_params_save_path_matches_save_path(self, manager):
+        rule = manager.create_film_rule_template("Some Great Film")
+        assert rule["torrentParams"]["save_path"] == rule["savePath"]
+
+    def test_use_auto_tmm_is_false(self, manager):
+        rule = manager.create_film_rule_template("Some Great Film")
+        assert rule["torrentParams"]["use_auto_tmm"] is False
+
+    def test_must_contain_has_1080_and_265(self, manager):
+        rule = manager.create_film_rule_template("Some Great Film")
+        assert "1080" in rule["mustContain"]
+        assert "265" in rule["mustContain"]
+
+    def test_must_contain_uses_cleaned_title(self, manager):
+        rule = manager.create_film_rule_template("It's a Film!")
+        assert "Its a Film" in rule["mustContain"]
+
+    def test_must_not_contain_has_required_terms(self, manager):
+        rule = manager.create_film_rule_template("Some Great Film")
+        terms = rule["mustNotContain"].split("|")
+        assert "4K" in terms
+        assert "2160" in terms
+        assert "8K" in terms
+        assert ".zip" in terms
+        assert ".exe" in terms
+
+    def test_affected_feeds_are_film_feeds(self, manager):
+        rule = manager.create_film_rule_template("Some Great Film")
+        assert "https://predb.me/?cats=movies-hd&rss=1" in rule["affectedFeeds"]
+        assert "https://www.torrentfunk.com/movies/rss.xml" in rule["affectedFeeds"]
+        assert "https://yts.pw/rss/0/all/all/0/all" in rule["affectedFeeds"]
+        assert len(rule["affectedFeeds"]) == 3
+
+    def test_no_tv_feeds_in_film_rule(self, manager):
+        rule = manager.create_film_rule_template("Some Great Film")
+        assert "eztv" not in " ".join(rule["affectedFeeds"])
+        assert "television" not in " ".join(rule["affectedFeeds"])
+        assert "horror" not in " ".join(rule["affectedFeeds"])
+
+    def test_default_tag_is_guardian_annual_film(self, manager):
+        rule = manager.create_film_rule_template("Some Great Film")
+        assert rule["torrentParams"]["tags"] == ["Guardian Annual Film"]
+
+    def test_custom_tag_is_applied(self, manager):
+        rule = manager.create_film_rule_template("Some Great Film", tag="My Custom Tag")
+        assert rule["torrentParams"]["tags"] == ["My Custom Tag"]
+
+    def test_episode_filter_is_empty(self, manager):
+        rule = manager.create_film_rule_template("Some Great Film")
+        assert rule["episodeFilter"] == ""
+
+    def test_enabled_by_default(self, manager):
+        rule = manager.create_film_rule_template("Some Great Film")
+        assert rule["enabled"] is True
+
+    def test_use_regex_is_false(self, manager):
+        rule = manager.create_film_rule_template("Some Great Film")
+        assert rule["useRegex"] is False
+
+    def test_title_with_special_chars_in_save_path(self, manager):
+        rule = manager.create_film_rule_template("Schindler's List")
+        assert rule["savePath"].endswith("Schindler's List")
+
+
 class TestCheckExistingRules:
     def test_exact_match_found(self, manager):
         rules = {"Existing Show": {}, "Other Show": {}}
@@ -136,10 +213,10 @@ class TestCheckExistingRules:
         matches = manager.check_existing_rules("Existing Show", rules)
         assert matches == []
 
-    def test_case_sensitive(self, manager):
+    def test_case_insensitive_match(self, manager):
         rules = {"existing show": {}}
         matches = manager.check_existing_rules("Existing Show", rules)
-        assert matches == []
+        assert len(matches) == 1
 
 
 class TestLoadAndSaveRules:

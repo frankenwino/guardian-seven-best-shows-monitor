@@ -316,13 +316,12 @@ class QBittorrentRulesManager:
             return []
     
     def check_existing_rules(self, show_title: str, existing_rules: Dict) -> List[str]:
-        """Check if a show already has rules (exact match only)."""
+        """Check if a show already has rules (case-insensitive exact match)."""
         matches = []
-        
-        # Exact match only
-        if show_title in existing_rules:
-            matches.append(f"Exact: {show_title}")
-        
+        title_lower = show_title.lower()
+        for key in existing_rules:
+            if key.lower() == title_lower:
+                matches.append(f"Exact: {key}")
         return matches
     
     def clean_title_for_search(self, title: str) -> str:
@@ -334,6 +333,62 @@ class QBittorrentRulesManager:
         cleaned = re.sub(r'\s+', ' ', cleaned).strip()
         return cleaned
     
+    def create_film_rule_template(self, film_title: str, tag: str = "Guardian Annual Film") -> Dict:
+        """Create a new download rule template for a film.
+
+        Args:
+            film_title: The film title.
+            tag:        Tag to apply, e.g. 'Guardian Pick of the Week' or
+                        'Guardian Annual Film'.
+        """
+        clean_title = self.clean_title_for_search(film_title)
+        must_contain = f"{clean_title} 1080 265"
+        must_not_contain = ".exe|.zip|2160|4K|8K"
+
+        category = "Films"
+        save_path = str(Path.home() / "Torrents" / "Complete" / category / film_title)
+        tags = [tag]
+
+        return {
+            "addPaused": None,
+            "affectedFeeds": [
+                "https://predb.me/?cats=movies-hd&rss=1",
+                "https://www.torrentfunk.com/movies/rss.xml",
+                "https://yts.pw/rss/0/all/all/0/all",
+            ],
+            "assignedCategory": category,
+            "enabled": True,
+            "episodeFilter": "",
+            "ignoreDays": 0,
+            "lastMatch": "",
+            "mustContain": must_contain,
+            "mustNotContain": must_not_contain,
+            "previouslyMatchedEpisodes": [],
+            "priority": 0,
+            "savePath": save_path,
+            "smartFilter": False,
+            "torrentContentLayout": None,
+            "torrentParams": {
+                "category": category,
+                "download_limit": -1,
+                "download_path": "",
+                "inactive_seeding_time_limit": 0,
+                "operating_mode": "AutoManaged",
+                "ratio_limit": 0,
+                "save_path": save_path,
+                "seeding_time_limit": 0,
+                "share_limit_action": "Default",
+                "skip_checking": False,
+                "ssl_certificate": "",
+                "ssl_dh_params": "",
+                "ssl_private_key": "",
+                "tags": tags,
+                "upload_limit": -1,
+                "use_auto_tmm": False,
+            },
+            "useRegex": False,
+        }
+
     def create_rule_template(self, show_title: str, platform: str = "Unknown") -> Dict:
         """Create a new download rule template for a show."""
         # Clean title for mustContain (no punctuation + 1080)
@@ -349,6 +404,8 @@ class QBittorrentRulesManager:
             "addPaused": None,
             "affectedFeeds": [
                 "https://eztv.re/ezrss.xml",
+                "https://myrss.org/eztv",
+                "https://predb.me/?cats=tv-hd&rss=1",
                 "https://www.torrentfunk.com/television/rss.xml"
             ],
             "assignedCategory": category,

@@ -152,17 +152,24 @@ class TestSendDiscordNotifications:
 # ── _manage_qbittorrent_rules ─────────────────────────────────────────────────
 
 class TestManageQbittorrentRules:
-    def test_film_series_skips_qbittorrent(self, monitor, sample_shows):
+    def test_film_series_creates_film_rules(self, monitor, sample_shows):
+        monitor.qbt_manager.load_rules.return_value = {}
+        monitor.qbt_manager.check_existing_rules.return_value = []
+        monitor.qbt_manager.is_qbittorrent_running.return_value = False
+        monitor.qbt_manager.backup_rules.return_value = "/tmp/backup.json.gz"
+        monitor.qbt_manager.create_film_rule_template.return_value = {"enabled": True}
+
         monitor._manage_qbittorrent_rules(sample_shows, series_type="annual_film")
 
-        monitor.qbt_manager.load_rules.assert_not_called()
+        monitor.qbt_manager.load_rules.assert_called_once()
+        assert monitor.qbt_manager.create_film_rule_template.call_count == len(sample_shows)
 
     def test_weekly_series_creates_rules(self, monitor, sample_shows):
         monitor.qbt_manager.load_rules.return_value = {}
         monitor.qbt_manager.check_existing_rules.return_value = []
         monitor.qbt_manager.is_qbittorrent_running.return_value = False
         monitor.qbt_manager.backup_rules.return_value = "/tmp/backup.json.gz"
-        monitor.qbt_manager.create_rule_template.return_value = {"enabled": True}
+        monitor.qbt_manager.create_rule_template.return_value = {"torrentParams": {"tags": []}, "enabled": True}
 
         monitor._manage_qbittorrent_rules(sample_shows, series_type="weekly")
 
@@ -174,7 +181,7 @@ class TestManageQbittorrentRules:
         monitor.qbt_manager.check_existing_rules.return_value = []
         monitor.qbt_manager.is_qbittorrent_running.return_value = False
         monitor.qbt_manager.backup_rules.return_value = "/tmp/backup.json.gz"
-        monitor.qbt_manager.create_rule_template.return_value = {"enabled": True}
+        monitor.qbt_manager.create_rule_template.return_value = {"torrentParams": {"tags": []}, "enabled": True}
 
         monitor._manage_qbittorrent_rules(sample_shows, series_type="annual_tv")
 
@@ -186,7 +193,7 @@ class TestManageQbittorrentRules:
         monitor.qbt_manager.check_existing_rules.return_value = []
         monitor.qbt_manager.is_qbittorrent_running.return_value = False
         monitor.qbt_manager.backup_rules.return_value = "/tmp/backup.json.gz"
-        monitor.qbt_manager.create_rule_template.return_value = {"enabled": True}
+        monitor.qbt_manager.create_rule_template.return_value = {"torrentParams": {"tags": []}, "enabled": True}
 
         # No series_type arg — should default to weekly and proceed normally
         monitor._manage_qbittorrent_rules(sample_shows)

@@ -275,6 +275,7 @@ class GuardianScraper:
             r"^related:",
             r"^more on this story",
             r"^advertisement",
+            r"^\d+-\d+$",  # ranking range headers e.g. "50-41", "10-1"
         ]
         for pattern in skip_patterns:
             if re.match(pattern, title_text.lower()):
