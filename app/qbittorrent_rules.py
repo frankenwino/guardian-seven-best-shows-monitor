@@ -338,19 +338,21 @@ class QBittorrentRulesManager:
         """Create a new download rule template for a show."""
         # Clean title for mustContain (no punctuation + 1080)
         clean_title = self.clean_title_for_search(show_title)
-        must_contain = f"{clean_title} 1080"
-        must_not_contain = "4K|2160|8K"
-        
+        must_contain = f"{clean_title} 1080 265"
+        must_not_contain = ".exe|.zip|2160|4K|8K"
+
+        category = "AlexTV"
+        save_path = str(Path.home() / "Torrents" / "Complete" / category / show_title)
         tags = [show_title]
-        
+
         return {
             "addPaused": None,
             "affectedFeeds": [
                 "https://eztv.re/ezrss.xml",
                 "https://www.torrentfunk.com/television/rss.xml"
             ],
-            "assignedCategory": "AlexTV",
-            "enabled": True,  # Enable rules automatically
+            "assignedCategory": category,
+            "enabled": True,
             "episodeFilter": "1x1-;",
             "ignoreDays": 0,
             "lastMatch": "",
@@ -358,22 +360,26 @@ class QBittorrentRulesManager:
             "mustNotContain": must_not_contain,
             "previouslyMatchedEpisodes": [],
             "priority": 0,
-            "savePath": "",
+            "savePath": save_path,
             "smartFilter": False,
             "torrentContentLayout": None,
             "torrentParams": {
-                "category": "AlexTV",
+                "category": category,
                 "download_limit": -1,
                 "download_path": "",
-                "inactive_seeding_time_limit": 0,  # Don't seed
+                "inactive_seeding_time_limit": 0,
                 "operating_mode": "AutoManaged",
-                "ratio_limit": 0,  # Don't seed
-                "save_path": "",
-                "seeding_time_limit": 0,  # Don't seed
+                "ratio_limit": 0,
+                "save_path": save_path,
+                "seeding_time_limit": 0,
+                "share_limit_action": "Default",
                 "skip_checking": False,
+                "ssl_certificate": "",
+                "ssl_dh_params": "",
+                "ssl_private_key": "",
                 "tags": tags,
                 "upload_limit": -1,
-                "use_auto_tmm": True
+                "use_auto_tmm": False
             },
             "useRegex": False
         }

@@ -225,7 +225,7 @@ class GuardianScraper:
         # Find the article body element
         article_content = (
             soup.find("div", {"data-gu-name": "body"})
-            or soup.find("div", class_=lambda x: x and "article-body" in x)
+            or soup.find("div", class_=lambda x: bool(x and "article-body" in x))
             or soup
         )
 
