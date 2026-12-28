@@ -96,9 +96,8 @@ class TestCreateRuleTemplate:
         rule = manager.create_rule_template("My New Show")
         assert "https://eztv.re/ezrss.xml" in rule["affectedFeeds"]
         assert "https://myrss.org/eztv" in rule["affectedFeeds"]
-        assert "https://predb.me/?cats=tv-hd&rss=1" in rule["affectedFeeds"]
         assert "https://www.torrentfunk.com/television/rss.xml" in rule["affectedFeeds"]
-        assert len(rule["affectedFeeds"]) == 4
+        assert len(rule["affectedFeeds"]) == 3
 
     def test_episode_filter(self, manager):
         rule = manager.create_rule_template("My New Show")
@@ -160,10 +159,9 @@ class TestCreateFilmRuleTemplate:
 
     def test_affected_feeds_are_film_feeds(self, manager):
         rule = manager.create_film_rule_template("Some Great Film")
-        assert "https://predb.me/?cats=movies-hd&rss=1" in rule["affectedFeeds"]
         assert "https://www.torrentfunk.com/movies/rss.xml" in rule["affectedFeeds"]
         assert "https://yts.pw/rss/0/all/all/0/all" in rule["affectedFeeds"]
-        assert len(rule["affectedFeeds"]) == 3
+        assert len(rule["affectedFeeds"]) == 2
 
     def test_no_tv_feeds_in_film_rule(self, manager):
         rule = manager.create_film_rule_template("Some Great Film")

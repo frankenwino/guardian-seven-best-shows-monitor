@@ -325,7 +325,6 @@ class QBittorrentRulesManager:
         return {
             "addPaused": None,
             "affectedFeeds": [
-                "https://predb.me/?cats=movies-hd&rss=1",
                 "https://www.torrentfunk.com/movies/rss.xml",
                 "https://yts.pw/rss/0/all/all/0/all",
             ],
@@ -378,7 +377,6 @@ class QBittorrentRulesManager:
             "affectedFeeds": [
                 "https://eztv.re/ezrss.xml",
                 "https://myrss.org/eztv",
-                "https://predb.me/?cats=tv-hd&rss=1",
                 "https://www.torrentfunk.com/television/rss.xml"
             ],
             "assignedCategory": category,
