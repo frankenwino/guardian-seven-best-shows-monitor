@@ -7,7 +7,7 @@ Primary context file for AI assistants working on the guardian-seven-best-shows-
 ## How to Use
 
 - **Start here.** The summaries below are often sufficient without opening any other file.
-- **For code changes**, read `components.md` for the relevant module, then `data_models.md` if the DB/JSON schema is involved.
+- **For code changes**, read `components.md` for the relevant module, then `data_models.md` if the JSON schema is involved.
 - **For flow questions**, read `workflows.md`.
 - **For debugging**, check `review_notes.md` for known gaps and gotchas.
 
@@ -30,7 +30,7 @@ Python CLI tool that monitors Guardian show recommendation articles via the Guar
 ### [`codebase_info.md`](codebase_info.md)
 **Consult for:** project structure, tech stack, directory layout, external service credentials.
 
-Key facts: Python 3.10+, Guardian Content API + discord-webhook + BeautifulSoup4. Runs on the iMac at `/home/andy/Repos/guardian-seven-best-shows-monitor/`. Two secrets in `.env`: `DISCORD_WEBHOOK_URL`, `GUARDIAN_API_KEY`.
+Key facts: Python 3.14, venv at `./venv/`. Guardian Content API + discord-webhook + BeautifulSoup4. Two secrets in `.env`: `DISCORD_WEBHOOK_URL`, `GUARDIAN_API_KEY`. Test fixtures in `tests/fixtures/`: `sample_article.html` (synthetic), `guardian_article_realistic.html` (mirrors real Guardian markup including skip patterns).
 
 ---
 
@@ -45,8 +45,8 @@ Key facts: single-shot execution (cron → run → exit). `GuardianMonitor` orch
 **Consult for:** what each module does, class method signatures, routing logic, standalone utility scripts.
 
 Key facts:
-- `scraper.py` — `get_series_articles` loops over `config.guardian_series_urls`, one API call per tag. `series_type` derived from tag pattern. Four cascading parse strategies.
-- `main.py` — `_send_discord_notifications` branches on `series_type`. `_manage_qbittorrent_rules` early-returns for `annual_film`.
+- `scraper.py` — `get_series_articles` loops over `config.guardian_series_urls`, one API call per tag. `series_type` derived from tag pattern. Four cascading parse strategies in `parse_show_recommendations`. `class_=` lambdas must return `bool` (not `bool | None`) due to BeautifulSoup 4.14 type stubs.
+- `main.py` — `_send_discord_notifications` branches on `series_type`. `_manage_qbittorrent_rules` early-returns for `annual_film`. `_save_shows_data` short-circuits on first storage failure.
 - `storage.py` — all JSON I/O goes through `_safe_load_json`/`_safe_write_json` with corruption recovery.
 - `qbittorrent_rules.py` — requires close → backup → write → restart cycle. Rule template uses TV episode filter.
 - `config.py` — singleton, loaded at import time. `series_urls` is comma-split, natively supports multiple URLs.
@@ -77,11 +77,11 @@ Key facts: adding a new annual series requires only uncommenting a URL in `confi
 ### [`dependencies.md`](dependencies.md)
 **Consult for:** Python packages, stdlib modules, external service requirements, what's intentionally absent.
 
-Key facts: 4 runtime packages (requests, beautifulsoup4, discord-webhook, python-dotenv). No ORM, no web framework, no database. Guardian API key is free.
+Key facts: 4 runtime packages (requests, beautifulsoup4, discord-webhook, python-dotenv). No ORM, no web framework, no database. Guardian API key is free. Venv must be built with the system Python — rebuilding with `python3 -m venv venv && venv/bin/pip install -r requirements.txt` is required if the Python version changes.
 
 ---
 
 ### [`review_notes.md`](review_notes.md)
 **Consult for:** known gaps, inconsistencies, improvement recommendations.
 
-Key items: `GUARDIAN_API_KEY` not in Config (silent failure); `QBittorrentRulesManager` has no unit tests (highest risk untested module); `discord_bot.py` duplicates `.env` loading.
+Key items: `GUARDIAN_API_KEY` not in Config (silent failure); `close_qbittorrent`/`start_qbittorrent` subprocess methods have no pytest coverage; BeautifulSoup 4.14 requires `class_=` lambdas to return `bool`.

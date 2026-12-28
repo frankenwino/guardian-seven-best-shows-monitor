@@ -1,6 +1,6 @@
 # AGENTS.md
 
-<!-- metadata:type=agent-guide, updated=2026-11-27 -->
+<!-- metadata:type=agent-guide, updated=2026-12-28 -->
 
 ## Project Overview
 
@@ -34,6 +34,17 @@ DISCORD_SETUP.md             → Discord webhook setup guide
 data/                        → JSON persistence (git-ignored)
 logs/                        → Timestamped log files (git-ignored, only when log_to_file=true)
 tests/                       → Pytest unit tests
+├── fixtures/
+│   ├── sample_article.html              → Synthetic Guardian article fixture
+│   └── guardian_article_realistic.html  → Realistic Guardian markup (includes skip patterns)
+├── test_scraper.py          → Tag helpers, API fetching, date/platform extraction
+├── test_parsing.py          → parse_show_recommendations with realistic HTML
+├── test_orchestration.py    → check_for_new_shows + _save_shows_data flows
+├── test_main.py             → Discord routing + qBt series_type branching
+├── test_discord_bot.py      → Embed content and routing
+├── test_storage.py          → JSON persistence and corruption recovery
+├── test_qbittorrent_rules.py → Rule template, title cleaning, load/save/backup
+└── test_integration.py      → Network tests (marked 'integration', skipped by default)
 specs/                       → Feature specifications
 ```
 
@@ -79,21 +90,26 @@ Config is loaded once at module import time via the global `config` instance in 
 
 - **Article discovery uses the Guardian Content API**: `get_series_articles` calls `https://content.guardianapis.com/search` with `show-fields=body` to get article listings and body HTML in one request. No HTML scraping of the series index page.
 - **Cascading body parser**: `parse_show_recommendations` tries h2 headings → numbered h2/h3 → bold numbered text → body text scan. The body HTML comes from the API response — no second HTTP request.
+- **BeautifulSoup 4.14 type constraint**: `class_=` callable arguments passed to `.find()` must return `bool`, not `bool | None`. Use `bool(x and ...)` pattern. Violating this causes a mypy error.
 - **Multi-series**: `series_urls` in `config.ini` is a comma-separated list. Each URL is converted to a Guardian Content API tag. `series_type` is derived automatically: `weekly` (default), `annual_tv` (tag matches `\d{4}-in-tv` or `best-tv-of-\d{4}`), `annual_film` (tag starts with `film/`). Article dicts include `series_tag` and `series_type` keys — downstream code routes on these.
 - **Annual roundups**: same cron job handles weekly and annual articles. Annual roundup articles published in December are picked up on the next Friday run. Add new year series URLs to `config.ini` when The Guardian publishes them (commented-out placeholders are already there for 2026).
 - **Discord routing**: `_send_discord_notifications` in `main.py` calls `send_annual_roundup_alert` for `annual_tv`/`annual_film`, `send_new_shows_alert` for `weekly`.
 - **qBittorrent rules**: skipped for `annual_film` articles (film titles have no TV episode structure). Runs as normal for `weekly` and `annual_tv`. Requires closing the qBittorrent process to write its config file — handles close → backup → write → restart with rollback on failure.
+- **`_save_shows_data` short-circuits**: if `save_shows_data`, `add_processed_article`, or `update_last_checked_article` returns `False`, the method returns immediately — subsequent storage calls and Discord notification are skipped for that article.
 - **Package imports**: `app/` is a real package; modules use relative imports (`from .config import config`) and `guardian_monitor.py` does `from app.main import main`. The standalone scripts (`demo_restart.py`, `test_qbt_restart.py`, `tests/conftest.py`, `app/storage_utils.py`) still manipulate `sys.path` to import modules directly.
 - **Scheduling**: Designed for Friday-only cron execution (Guardian publishes Fridays 08:00 CET). Recommended: `30 8 * * 5` and `0 10 * * 5`.
 - **Logging**: Log files are timestamped (`app/config.py`), but file logging is off by default (`log_to_file = false`), so `logs/` is normally empty.
 - **Storage safety**: JSON writes use corruption recovery (safe load with fallback to defaults) and backup-on-write.
+- **Venv**: built with the system Python — if the Python version changes, delete and rebuild: `rm -rf venv && python3 -m venv venv && venv/bin/pip install -r requirements.txt`.
 
 ## Testing
 
-- **pytest** (`tests/`): Unit tests for scraper, storage, discord_bot, main orchestration, and integration tests requiring network. Config in `pyproject.toml` (`testpaths = ["tests"]`, `integration` marker). Run with `-m "not integration"` to skip network tests.
+- **pytest** (`tests/`): Unit tests for scraper, storage, discord_bot, main orchestration, parsing, and orchestration flows. Integration tests require network. Config in `pyproject.toml` (`testpaths = ["tests"]`, `integration` marker). Run with `-m "not integration"` to skip network tests.
+- **`test_parsing.py`**: Tests `parse_show_recommendations` against `guardian_article_realistic.html` — covers pick-of-the-week detection, skip patterns (Privacy notice, Related:), platform extraction, description assembly, and body_html vs fetch_page routing.
+- **`test_orchestration.py`**: Tests `check_for_new_shows` happy path, deduplication skip, no-shows skip, annual_film qBt skip, and all three `_save_shows_data` failure modes.
 - **Manual test scripts** (`app/manual_integration_test.py`, `app/test_discord_sample.py`, `demo_restart.py`, `test_qbt_restart.py`): Use `if __name__ == "__main__"` pattern
 - **mypy**: Configured in `pyproject.toml` targeting Python 3.10
-- **Gap**: `QBittorrentRulesManager` has no pytest coverage — only manual scripts
+- **Gap**: `close_qbittorrent` / `start_qbittorrent` subprocess methods have no pytest coverage
 
 ## Detailed Documentation
 

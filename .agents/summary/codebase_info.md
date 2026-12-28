@@ -3,7 +3,7 @@
 ## Project
 
 - **Name:** Guardian Seven Best Shows Monitor
-- **Language:** Python 3.10+
+- **Language:** Python 3.14 (venv at `./venv/`)
 - **Entry point:** `guardian_monitor.py` (CLI wrapper) → `app/main.py` (orchestrator)
 - **Runtime:** Direct Python via venv; cron-scheduled on the iMac at `/home/andy/Repos/guardian-seven-best-shows-monitor/`
 
@@ -24,13 +24,17 @@ guardian-seven-best-shows-monitor/
 │   ├── manual_integration_test.py
 │   └── test_discord_sample.py
 ├── tests/                       # pytest unit + integration tests
-│   ├── conftest.py
+│   ├── conftest.py              # Shared fixtures
 │   ├── test_scraper.py
 │   ├── test_discord_bot.py
 │   ├── test_main.py
 │   ├── test_storage.py
-│   ├── test_integration.py
+│   ├── test_parsing.py          # Parsing tests with realistic Guardian HTML fixtures
+│   ├── test_orchestration.py    # check_for_new_shows + _save_shows_data tests
+│   ├── test_integration.py      # Network integration tests (marked 'integration')
 │   └── fixtures/
+│       ├── sample_article.html
+│       └── guardian_article_realistic.html
 ├── demo_restart.py              # Manual qBittorrent restart demo
 ├── test_qbt_restart.py          # Manual qBittorrent restart test
 ├── config.ini                   # App settings (tracked in git)
@@ -47,7 +51,7 @@ guardian-seven-best-shows-monitor/
 
 | Layer | Technology |
 |---|---|
-| Language | Python 3.10+ |
+| Language | Python 3.14 |
 | Guardian data source | Guardian Content API (REST, free key required) |
 | Discord | discord-webhook library |
 | Config | configparser (config.ini) + python-dotenv (.env) |
