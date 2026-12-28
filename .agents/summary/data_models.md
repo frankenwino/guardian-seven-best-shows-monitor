@@ -90,31 +90,99 @@ A single JSON object, overwritten on each update:
 
 ---
 
-## qBittorrent Rule Template
+## qBittorrent Rule Templates
 
-Each entry in `~/.config/qBittorrent/rss/download_rules.json`:
+Each entry in `~/.config/qBittorrent/rss/download_rules.json` is keyed by the show/film title.
+
+### TV Show Rule (`create_rule_template`)
 
 ```json
 {
   "ShowTitle": {
+    "addPaused": null,
+    "affectedFeeds": [
+      "https://eztv.re/ezrss.xml",
+      "https://myrss.org/eztv",
+      "https://predb.me/?cats=tv-hd&rss=1",
+      "https://www.torrentfunk.com/television/rss.xml"
+    ],
+    "assignedCategory": "AlexTV",
     "enabled": true,
-    "mustContain": "ShowTitle",
-    "mustNotContain": "",
-    "useRegex": false,
     "episodeFilter": "1x1-;",
-    "smartFilter": false,
-    "previouslyMatchedEpisodes": [],
-    "affectedFeeds": [],
     "ignoreDays": 0,
     "lastMatch": "",
-    "addPaused": false,
-    "assignedCategory": "",
-    "savePath": ""
+    "mustContain": "<clean title> 1080 265",
+    "mustNotContain": ".exe|.zip|2160|4K|8K",
+    "previouslyMatchedEpisodes": [],
+    "priority": 0,
+    "savePath": "/home/andy/Torrents/Complete/AlexTV/<ShowTitle>",
+    "smartFilter": false,
+    "torrentContentLayout": null,
+    "torrentParams": {
+      "category": "AlexTV",
+      "download_limit": -1,
+      "download_path": "",
+      "inactive_seeding_time_limit": 0,
+      "operating_mode": "AutoManaged",
+      "ratio_limit": 0,
+      "save_path": "/home/andy/Torrents/Complete/AlexTV/<ShowTitle>",
+      "seeding_time_limit": 0,
+      "share_limit_action": "Default",
+      "skip_checking": false,
+      "ssl_certificate": "",
+      "ssl_dh_params": "",
+      "ssl_private_key": "",
+      "tags": ["<ShowTitle>"],
+      "upload_limit": -1,
+      "use_auto_tmm": false
+    },
+    "useRegex": false
   }
 }
 ```
 
-Note: `episodeFilter: "1x1-;"` is a TV episode pattern. This is why `annual_film` articles skip qBittorrent rule creation.
+### Film Rule (`create_film_rule_template`)
+
+```json
+{
+  "FilmTitle": {
+    "addPaused": null,
+    "affectedFeeds": [
+      "https://predb.me/?cats=movies-hd&rss=1",
+      "https://www.torrentfunk.com/movies/rss.xml",
+      "https://yts.pw/rss/0/all/all/0/all"
+    ],
+    "assignedCategory": "Films",
+    "enabled": true,
+    "episodeFilter": "",
+    "ignoreDays": 0,
+    "lastMatch": "",
+    "mustContain": "<clean title> 1080 265",
+    "mustNotContain": ".exe|.zip|2160|4K|8K",
+    "previouslyMatchedEpisodes": [],
+    "priority": 0,
+    "savePath": "/home/andy/Torrents/Complete/Films/<FilmTitle>",
+    "smartFilter": false,
+    "torrentContentLayout": null,
+    "torrentParams": {
+      "category": "Films",
+      "tags": ["Guardian Annual Film"],
+      "save_path": "/home/andy/Torrents/Complete/Films/<FilmTitle>",
+      "use_auto_tmm": false,
+      "..."
+    },
+    "useRegex": false
+  }
+}
+```
+
+**Key differences between TV and film rules:**
+| Field | TV | Film |
+|---|---|---|
+| `assignedCategory` | `AlexTV` | `Films` |
+| `episodeFilter` | `"1x1-;"` | `""` |
+| `affectedFeeds` | EZTV / torrentfunk TV | predb movies / torrentfunk movies / YTS |
+| `tags` | `["<ShowTitle>"]` | `["Guardian Annual Film"]` (or custom tag) |
 
 ---
 
@@ -151,4 +219,4 @@ DISCORD_BOT_TOKEN=...
 GUARDIAN_API_KEY=...
 ```
 
-> `GUARDIAN_API_KEY` is read directly by `app/scraper.py` via `os.getenv`, not through the `Config` class.
+> `GUARDIAN_API_KEY` is read directly by `app/scraper.py` via `os.getenv`, not through the `Config` class. `DISCORD_BOT_TOKEN` is present in `.env.example` but is not currently used by the application code.

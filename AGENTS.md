@@ -1,10 +1,10 @@
 # AGENTS.md
 
-<!-- metadata:type=agent-guide, updated=2026-12-28 -->
+<!-- metadata:type=agent-guide, updated=2025-01-14 -->
 
 ## Project Overview
 
-Python CLI tool that monitors The Guardian's show recommendation series. Runs as a single-shot cron job on Fridays. Fetches articles via the Guardian Content API, parses show titles from body HTML, persists to JSON, sends Discord webhook notifications, and optionally creates qBittorrent RSS download rules.
+Python CLI tool that monitors The Guardian's show recommendation series. Runs as a single-shot cron job on Fridays. Fetches articles via the Guardian Content API, parses show titles from body HTML, persists to JSON, sends Discord webhook notifications, and creates qBittorrent RSS download rules.
 
 ## Directory Map
 
@@ -27,7 +27,7 @@ pyproject.toml               → pytest + mypy configuration
 requirements.txt             → Runtime and dev dependencies
 config.ini                   → App settings (URLs, timeouts, logging)
 config.ini.example           → Template for config.ini
-.env / .env.example          → Secrets (DISCORD_WEBHOOK_URL, DISCORD_BOT_TOKEN, GUARDIAN_API_KEY)
+.env / .env.example          → Secrets (DISCORD_WEBHOOK_URL, GUARDIAN_API_KEY)
 download_rules.json          → Sample/reference qBittorrent RSS rules file
 cron-setup.md, cron-example.txt → Scheduling docs and sample crontab
 DISCORD_SETUP.md             → Discord webhook setup guide
@@ -45,7 +45,7 @@ tests/                       → Pytest unit tests
 ├── test_storage.py          → JSON persistence and corruption recovery
 ├── test_qbittorrent_rules.py → Rule template, title cleaning, load/save/backup
 └── test_integration.py      → Network tests (marked 'integration', skipped by default)
-specs/                       → Feature specifications
+specs/                       → Completed feature specifications (A–D)
 ```
 
 ## Architecture
@@ -74,7 +74,7 @@ graph LR
 | Source | Contains | Tracked in Git |
 |--------|----------|----------------|
 | `config.ini` | URLs, timeouts, log settings, data path, HTTP settings | Yes |
-| `.env` | `DISCORD_WEBHOOK_URL`, `DISCORD_BOT_TOKEN`, `GUARDIAN_API_KEY` | No (`.env.example` tracked) |
+| `.env` | `DISCORD_WEBHOOK_URL`, `GUARDIAN_API_KEY` | No (`.env.example` tracked) |
 
 Config is loaded once at module import time via the global `config` instance in `app/config.py`. **Exception:** `GUARDIAN_API_KEY` is read directly by `app/scraper.py` via `os.getenv` — it is not part of the `Config` class and is not validated at startup. A missing key fails silently until the first API call.
 
@@ -94,19 +94,22 @@ Config is loaded once at module import time via the global `config` instance in 
 - **Multi-series**: `series_urls` in `config.ini` is a comma-separated list. Each URL is converted to a Guardian Content API tag. `series_type` is derived automatically: `weekly` (default), `annual_tv` (tag matches `\d{4}-in-tv` or `best-tv-of-\d{4}`), `annual_film` (tag starts with `film/`). Article dicts include `series_tag` and `series_type` keys — downstream code routes on these.
 - **Annual roundups**: same cron job handles weekly and annual articles. Annual roundup articles published in December are picked up on the next Friday run. Add new year series URLs to `config.ini` when The Guardian publishes them (commented-out placeholders are already there for 2026).
 - **Discord routing**: `_send_discord_notifications` in `main.py` calls `send_annual_roundup_alert` for `annual_tv`/`annual_film`, `send_new_shows_alert` for `weekly`.
-- **qBittorrent rules**: skipped for `annual_film` articles (film titles have no TV episode structure). Runs as normal for `weekly` and `annual_tv`. Requires closing the qBittorrent process to write its config file — handles close → backup → write → restart with rollback on failure.
+- **qBittorrent rules**: created for all series types. `weekly` and `annual_tv` use `create_rule_template` (TV episode rules, AlexTV category). `annual_film` uses `create_film_rule_template` (film rules, Films category, no episode filter, movie RSS feeds). Requires closing the qBittorrent process to write its config file — handles close → backup snapshot → write → restart with rollback on failure.
 - **`_save_shows_data` short-circuits**: if `save_shows_data`, `add_processed_article`, or `update_last_checked_article` returns `False`, the method returns immediately — subsequent storage calls and Discord notification are skipped for that article.
-- **Package imports**: `app/` is a real package; modules use relative imports (`from .config import config`) and `guardian_monitor.py` does `from app.main import main`. The standalone scripts (`demo_restart.py`, `test_qbt_restart.py`, `tests/conftest.py`, `app/storage_utils.py`) still manipulate `sys.path` to import modules directly.
+- **Package imports**: `app/` is a real package; modules use relative imports (`from .config import config`) and `guardian_monitor.py` does `from app.main import main`. The standalone CLIs (`app/storage_utils.py`, `app/log_manager.py`) use relative imports too and are run as `python -m app.storage_utils` / `python -m app.log_manager`.
+- **CLI commands**: `guardian_monitor.py` maps `run`, `test`, `status`, `config`, `help` only. It does not proxy to `storage_utils` or `qbittorrent_rules` — those are invoked directly.
 - **Scheduling**: Designed for Friday-only cron execution (Guardian publishes Fridays 08:00 CET). Recommended: `30 8 * * 5` and `0 10 * * 5`.
 - **Logging**: Log files are timestamped (`app/config.py`), but file logging is off by default (`log_to_file = false`), so `logs/` is normally empty.
 - **Storage safety**: JSON writes use corruption recovery (safe load with fallback to defaults) and backup-on-write.
-- **Venv**: built with the system Python — if the Python version changes, delete and rebuild: `rm -rf venv && python3 -m venv venv && venv/bin/pip install -r requirements.txt`.
+- **Python version**: Runtime is Python 3.14.4 (system Python at `/usr/bin/python3`; venv symlinks to it). mypy targets Python 3.10 as a minimum compatibility floor. If the system Python version changes, delete and rebuild the venv.
+- **Backup snapshots**: `backup_rules()` creates a timestamped directory in `~/.config/qBittorrent/rss/backups/` containing gzip-compressed copies of `download_rules.json`, `feeds.json`, and `categories.json`. Returns a `Path` to the snapshot directory. Auto-cleaned to keep 10 most recent.
 
 ## Testing
 
-- **pytest** (`tests/`): Unit tests for scraper, storage, discord_bot, main orchestration, parsing, and orchestration flows. Integration tests require network. Config in `pyproject.toml` (`testpaths = ["tests"]`, `integration` marker). Run with `-m "not integration"` to skip network tests.
+- **pytest** (`tests/`): Unit tests for scraper, storage, discord_bot, main orchestration, parsing, qBittorrent rules, and orchestration flows. Integration tests require network. Config in `pyproject.toml` (`testpaths = ["tests"]`, `integration` marker). Run with `-m "not integration"` to skip network tests.
 - **`test_parsing.py`**: Tests `parse_show_recommendations` against `guardian_article_realistic.html` — covers pick-of-the-week detection, skip patterns (Privacy notice, Related:), platform extraction, description assembly, and body_html vs fetch_page routing.
-- **`test_orchestration.py`**: Tests `check_for_new_shows` happy path, deduplication skip, no-shows skip, annual_film qBt skip, and all three `_save_shows_data` failure modes.
+- **`test_orchestration.py`**: Tests `check_for_new_shows` happy path, deduplication skip, no-shows skip, annual_film qBt handling, and all three `_save_shows_data` failure modes.
+- **`test_qbittorrent_rules.py`**: Tests rule template, film rule template, title cleaning, load/save/backup operations.
 - **Manual test scripts** (`app/manual_integration_test.py`, `app/test_discord_sample.py`, `demo_restart.py`, `test_qbt_restart.py`): Use `if __name__ == "__main__"` pattern
 - **mypy**: Configured in `pyproject.toml` targeting Python 3.10
 - **Gap**: `close_qbittorrent` / `start_qbittorrent` subprocess methods have no pytest coverage
@@ -128,3 +131,4 @@ For deeper information, see `.agents/summary/`:
 <!-- This section is for human and agent-maintained operational knowledge.
      Add repo-specific conventions, gotchas, and workflow rules here.
      This section is preserved exactly as-is when re-running codebase-summary. -->
+

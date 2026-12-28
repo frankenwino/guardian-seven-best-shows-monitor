@@ -27,6 +27,7 @@ classDiagram
         +is_article_processed(url) bool
         +add_processed_article(...) bool
         +save_shows_data(...) bool
+        +update_last_checked_article(...) bool
         +get_shows_history(limit) list
         +search_shows(query) list
         +get_storage_stats() dict
@@ -44,10 +45,14 @@ classDiagram
         +save_rules(rules) None
         +check_existing_rules(title, rules) list
         +create_rule_template(title, platform) dict
-        +backup_rules() str
+        +create_film_rule_template(title, tag) dict
+        +clean_title_for_search(title) str
+        +backup_rules() Path
         +is_qbittorrent_running() bool
         +close_qbittorrent() bool
         +start_qbittorrent() bool
+        +analyze_shows() None
+        +create_missing_rules(dry_run, auto_manage_qbt) None
     }
     class Config {
         +guardian_series_urls list
@@ -56,6 +61,7 @@ classDiagram
         +setup_logging() None
         +is_discord_configured() bool
         +get_data_directory_path() Path
+        +get_summary() dict
     }
 
     GuardianMonitor --> GuardianScraper
@@ -69,7 +75,9 @@ classDiagram
 
 ## `guardian_monitor.py` — CLI Entry Point
 
-Thin wrapper that maps command-line arguments to `app/main.py`. Does `from app.main import main` and calls it. Handles `--run`, `--test`, `--status`, `--config`, `--qbt-rules`, `--storage` subcommands by delegating to the appropriate `app/` module.
+Thin wrapper that maps command-line arguments to `app/main.py`. Does `from app.main import main` and delegates by rewriting `sys.argv`. Supported commands: `run` (default), `test`, `status`, `config`, `help`.
+
+The standalone CLIs in `app/qbittorrent_rules.py`, `app/storage_utils.py`, and `app/log_manager.py` are invoked directly — not via `guardian_monitor.py`.
 
 ---
 
@@ -86,11 +94,18 @@ else:
     discord_bot.send_new_shows_alert(...)
 ```
 
-**Key guard in `_manage_qbittorrent_rules`:**
+**qBittorrent rule type in `_manage_qbittorrent_rules`:**
 ```python
 if series_type == 'annual_film':
-    return  # skip — no episode structure
+    # Creates film rules (create_film_rule_template) for all titles
+    shows_needing_rules.append((show, 'film', 'Guardian Annual Film'))
+elif series_type == 'annual_tv':
+    shows_needing_rules.append((show, 'tv', None))
+else:  # weekly
+    shows_needing_rules.append((show, 'tv', None))
 ```
+
+**`_save_shows_data` short-circuits:** if any of `save_shows_data`, `add_processed_article`, or `update_last_checked_article` returns `False`, the method returns `False` immediately — subsequent calls and Discord notification are skipped for that article.
 
 ---
 
@@ -110,6 +125,8 @@ if series_type == 'annual_film':
 4. Raw text line scan (`_parse_shows_from_body`)
 
 Each parsed show dict: `{title, description, platform, pick_of_the_week}`.
+
+**BeautifulSoup 4.14 constraint:** `class_=` callable arguments passed to `.find()` must return `bool`, not `bool | None`. Use `bool(x and ...)` pattern. Violating this causes a mypy error.
 
 ---
 
@@ -135,6 +152,8 @@ Uses `discord-webhook` library. Two notification paths:
 
 `send_annual_roundup_alert` omits the `pick_of_the_week` indicator and uses footer "Guardian Annual Roundup Monitor".
 
+`GuardianDiscordBot.__init__` calls `load_dotenv` itself — it re-reads `.env` independently of `Config`. This is harmless but means Discord can be instantiated without the full `Config` being loaded.
+
 ---
 
 ## `app/qbittorrent_rules.py` — qBittorrent Rule Manager
@@ -142,18 +161,24 @@ Uses `discord-webhook` library. Two notification paths:
 Manages `~/.config/qBittorrent/rss/download_rules.json`. Because qBittorrent holds an exclusive lock on this file, the workflow is:
 
 ```
-is_running? → close → backup → write → restart
+is_running? → close → backup snapshot → write rules → restart
 ```
 
-Backup files are gzip-compressed, stored in `~/.config/qBittorrent/rss/backups/`, auto-cleaned to keep 10 most recent. On any exception after close, the restart is attempted in the `except` block to avoid leaving qBittorrent closed.
+**Two rule templates:**
+- `create_rule_template(title, platform)` — TV shows: assigns `AlexTV` category, uses `episodeFilter: "1x1-;"`, RSS feeds from EZTV/torrentfunk
+- `create_film_rule_template(title, tag)` — Films: assigns `Films` category, no episode filter, uses movie-focused RSS feeds (predb, torrentfunk movies, YTS)
 
-Rule template uses `episodeFilter: "1x1-;"` — only appropriate for TV shows (not films).
+Both templates set `mustContain: "<clean title> 1080 265"` and `mustNotContain: ".exe|.zip|2160|4K|8K"`. `save_path` is set to `~/Torrents/Complete/<Category>/<Title>`.
+
+Backup snapshots are gzip-compressed directories containing `download_rules.json.gz`, `feeds.json.gz`, and `categories.json.gz`. Stored in `~/.config/qBittorrent/rss/backups/`. Auto-cleaned to keep 10 most recent snapshots. `backup_rules()` returns the snapshot `Path`.
+
+On any exception after close, the restart is attempted in the `except` block to avoid leaving qBittorrent closed.
 
 ---
 
 ## `app/config.py` — Config Singleton
 
-`Config.__init__` calls `_load_env_file` (python-dotenv) then `_load_config_file` (configparser). The global singleton is instantiated at module import time:
+`Config.__init__` calls `_load_env_file` (python-dotenv) then `_load_config_file` (configparser). The global singleton uses lazy initialization:
 
 ```python
 _config_instance: Optional['Config'] = None
@@ -163,9 +188,11 @@ def get_config() -> 'Config':
     if _config_instance is None:
         _config_instance = Config()
     return _config_instance
+
+# module __getattr__ makes `from .config import config` work
 ```
 
-`series_urls` is comma-split from `config.ini` — multiple URLs are natively supported. `GUARDIAN_API_KEY` is loaded from `.env` by `app/scraper.py` directly via `os.getenv` (not through the Config class).
+`series_urls` is comma-split from `config.ini` — multiple URLs are natively supported. `GUARDIAN_API_KEY` is loaded from `.env` by `app/scraper.py` directly via `os.getenv` — it is not part of the `Config` class and is not validated at startup. A missing key fails silently until the first API call.
 
 ---
 
@@ -173,9 +200,9 @@ def get_config() -> 'Config':
 
 | Module | Purpose | How to run |
 |---|---|---|
-| `app/storage_utils.py` | Stats, search, history, cleanup via CLI | `python app/storage_utils.py` |
-| `app/log_manager.py` | Log rotation and status | `python app/log_manager.py` |
-| `app/qbittorrent_rules.py` | Standalone rules management | `python app/qbittorrent_rules.py` |
+| `app/storage_utils.py` | Stats, search, history, cleanup via CLI | `python -m app.storage_utils <subcommand>` |
+| `app/log_manager.py` | Log rotation and status | `python -m app.log_manager <subcommand>` |
+| `app/qbittorrent_rules.py` | Standalone rules management | `python app/qbittorrent_rules.py <command>` |
 | `demo_restart.py` | Manual demo of close/restart cycle | `python demo_restart.py` |
 | `test_qbt_restart.py` | Manual qBittorrent restart test | `python test_qbt_restart.py` |
 | `app/manual_integration_test.py` | Full workflow integration test | `python app/manual_integration_test.py` |

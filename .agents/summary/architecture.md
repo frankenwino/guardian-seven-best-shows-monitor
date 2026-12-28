@@ -43,24 +43,24 @@ graph TB
 ```mermaid
 sequenceDiagram
     participant cron
-    participant main.py
-    participant scraper.py
-    participant storage.py
-    participant discord_bot.py
-    participant qbittorrent_rules.py
+    participant M as main.py
+    participant S as scraper.py
+    participant ST as storage.py
+    participant D as discord_bot.py
+    participant Q as qbittorrent_rules.py
 
-    cron->>main.py: python guardian_monitor.py
-    main.py->>scraper.py: get_series_articles()
-    scraper.py-->>main.py: list[article dicts with series_tag, series_type]
+    cron->>M: python guardian_monitor.py
+    M->>S: get_series_articles()
+    S-->>M: list[article dicts with series_tag, series_type]
 
     loop For each unprocessed article
-        main.py->>storage.py: is_article_processed(url)?
-        storage.py-->>main.py: False
-        main.py->>scraper.py: parse_show_recommendations(url, body_html)
-        scraper.py-->>main.py: list[show dicts]
-        main.py->>storage.py: save_shows_data() + add_processed_article()
-        main.py->>discord_bot.py: send_new_shows_alert() OR send_annual_roundup_alert()
-        main.py->>qbittorrent_rules.py: _manage_qbittorrent_rules(shows, series_type)
+        M->>ST: is_article_processed(url)?
+        ST-->>M: False
+        M->>S: parse_show_recommendations(url, body_html)
+        S-->>M: list[show dicts]
+        M->>ST: save_shows_data() + add_processed_article() + update_last_checked()
+        M->>D: send_new_shows_alert() OR send_annual_roundup_alert()
+        M->>Q: _manage_qbittorrent_rules(shows, series_type)
     end
 ```
 
@@ -73,11 +73,14 @@ flowchart TD
     B -- annual_tv --> D[send_annual_roundup_alert\n📺 dark blue embed]
     B -- annual_film --> E[send_annual_roundup_alert\n🎬 dark red embed]
 
-    C --> F{qBittorrent?}
+    C --> F[_manage_qbittorrent_rules\ncreate TV rules per show]
     D --> F
-    E --> G[skip — film titles\nhave no episode structure]
-    F --> H[create rules per show title]
+    E --> G[_manage_qbittorrent_rules\ncreate film rules per title]
+
+    style G fill:#ffe8cc
 ```
+
+> **Note:** `annual_film` articles do reach `_manage_qbittorrent_rules` and create film rules via `create_film_rule_template`. The earlier documentation saying film articles skip qBittorrent entirely was incorrect. The film rule template uses a different set of RSS feeds and no episode filter — see `data_models.md`.
 
 ## Design Principles
 

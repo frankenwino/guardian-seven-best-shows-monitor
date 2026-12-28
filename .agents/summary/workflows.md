@@ -20,10 +20,9 @@ flowchart TD
     L -- weekly --> M[send_new_shows_alert\nGuardian blue embed]
     L -- annual_tv --> N[send_annual_roundup_alert\ndark blue embed]
     L -- annual_film --> O[send_annual_roundup_alert\ndark red embed]
-    M & N & O --> P{qBittorrent?}
-    P -- annual_film --> Q[skip]
-    P -- weekly/annual_tv --> R[close qBT → backup\n→ write rules → restart]
-    R --> G
+    M & N --> P[_manage_qbittorrent_rules\ncreate TV rules]
+    O --> Q[_manage_qbittorrent_rules\ncreate film rules]
+    P & Q --> G
 ```
 
 ## 2. Article Parsing (Four Strategies)
@@ -45,19 +44,19 @@ flowchart TD
 
 ```mermaid
 sequenceDiagram
-    participant main.py
-    participant QBittorrentRulesManager
-    participant qBittorrent process
-    participant download_rules.json
+    participant M as main.py
+    participant Q as QBittorrentRulesManager
+    participant P as qBittorrent process
+    participant F as download_rules.json
 
-    main.py->>QBittorrentRulesManager: _manage_qbittorrent_rules(shows, 'weekly')
-    QBittorrentRulesManager->>download_rules.json: load_rules()
-    QBittorrentRulesManager->>QBittorrentRulesManager: check_existing_rules() per show
-    QBittorrentRulesManager->>qBittorrent process: close_qbittorrent() (if running)
-    QBittorrentRulesManager->>download_rules.json: backup_rules() → .gz in backups/
-    QBittorrentRulesManager->>download_rules.json: save_rules(new_rules)
-    QBittorrentRulesManager->>qBittorrent process: start_qbittorrent()
-    Note over QBittorrentRulesManager: On exception: attempt restart\nbefore re-raising
+    M->>Q: _manage_qbittorrent_rules(shows, series_type)
+    Q->>F: load_rules()
+    Q->>Q: check_existing_rules() per show
+    Q->>P: close_qbittorrent() if running
+    Q->>F: backup_rules() → snapshot dir in backups/
+    Q->>F: save_rules(new_rules)
+    Q->>P: start_qbittorrent()
+    Note over Q: On exception: attempt restart before re-raising
 ```
 
 ## 4. Adding a New Year's Series
@@ -69,33 +68,51 @@ When The Guardian publishes a new annual series (e.g. `2026-in-tv`):
    # https://www.theguardian.com/tv-and-radio/series/2026-in-tv
    ```
 2. The next Friday cron run will pick it up automatically — no code changes needed.
-3. `series_type` is derived from the tag pattern, so routing to the correct Discord embed is automatic.
+3. `series_type` is derived from the tag pattern, so routing to the correct Discord embed and qBittorrent template is automatic.
 
-## 5. Manual Run
+## 5. Manual Runs
 
 ```bash
-# Full run with all jitter/pauses skipped (runs immediately)
+cd /home/andy/Repos/guardian-seven-best-shows-monitor
+source venv/bin/activate
+
+# Full check (default)
 python guardian_monitor.py
 
 # Test all components (hits live APIs, sends a test Discord message)
-python guardian_monitor.py --test
+python guardian_monitor.py test
 
 # Check status without running
-python guardian_monitor.py --status
+python guardian_monitor.py status
+
+# Analyse shows vs existing rules (dry run, no changes)
+python app/qbittorrent_rules.py analyze
+
+# Preview what rules would be created
+python app/qbittorrent_rules.py create
+
+# Actually create the rules (auto-manages qBittorrent)
+python app/qbittorrent_rules.py create --apply --auto-qbt
 ```
 
 ## 6. Storage Maintenance
 
 ```bash
 # View storage statistics
-python app/storage_utils.py --stats
+python -m app.storage_utils stats
+
+# View recent show history
+python -m app.storage_utils history --limit 10
 
 # Search shows history
-python app/storage_utils.py --search "show title"
+python -m app.storage_utils search "show title"
+
+# Filter by platform
+python -m app.storage_utils platform Netflix
 
 # Clean up duplicate history entries
-python app/storage_utils.py --cleanup-duplicates
+python -m app.storage_utils duplicates
 
-# Reset all data (destructive)
-python app/storage_utils.py --reset
+# Reset all data (destructive — prompts for confirmation)
+python -m app.storage_utils reset
 ```

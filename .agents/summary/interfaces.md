@@ -4,14 +4,36 @@
 
 ```
 python guardian_monitor.py              # run a single check (default)
-python guardian_monitor.py --test       # test all components
-python guardian_monitor.py --status     # print current status
-python guardian_monitor.py --config     # print loaded configuration
-python guardian_monitor.py --qbt-rules  # manage qBittorrent rules directly
-python guardian_monitor.py --storage    # storage utility commands
+python guardian_monitor.py run          # same as above
+python guardian_monitor.py test         # test all components
+python guardian_monitor.py status       # print current status
+python guardian_monitor.py config       # print loaded configuration
+python guardian_monitor.py help         # show usage
 ```
 
-The `--qbt-rules` and `--storage` flags delegate to the standalone CLIs in `app/qbittorrent_rules.py` and `app/storage_utils.py` respectively.
+The main CLI delegates by rewriting `sys.argv` and calling `app/main.py:main()`. The standalone utilities are invoked directly:
+
+```
+python app/qbittorrent_rules.py analyze                    # analyse shows vs rules
+python app/qbittorrent_rules.py create                     # dry run
+python app/qbittorrent_rules.py create --apply             # create rules (manual qBt management)
+python app/qbittorrent_rules.py create --apply --auto-qbt  # create rules (auto qBt management)
+python app/qbittorrent_rules.py status                     # qBittorrent process status
+python app/qbittorrent_rules.py backups                    # show backup snapshot status
+python app/qbittorrent_rules.py cleanup                    # remove old backup snapshots
+
+python -m app.storage_utils stats           # storage statistics
+python -m app.storage_utils history         # recent show history
+python -m app.storage_utils search <query>  # search shows
+python -m app.storage_utils platform <name> # filter by streaming platform
+python -m app.storage_utils duplicates      # remove duplicate history entries
+python -m app.storage_utils cleanup         # remove old data (prompts for confirmation)
+python -m app.storage_utils cleanup-articles # clean up old processed articles
+python -m app.storage_utils reset           # delete all stored data
+
+python -m app.log_manager status    # log file status
+python -m app.log_manager cleanup   # remove old log files
+```
 
 ---
 
@@ -89,6 +111,7 @@ _series_type_from_tag(tag: str) -> str
 is_article_processed(url: str) -> bool
 add_processed_article(url, title, date, shows_count) -> bool
 save_shows_data(url, title, date, shows) -> bool
+update_last_checked_article(url, title, date) -> bool
 get_shows_history(limit=10) -> list[dict]
 search_shows(query: str) -> list[dict]
 get_storage_stats() -> dict
@@ -104,11 +127,13 @@ send_test_message() -> bool
 
 ### `QBittorrentRulesManager`
 ```python
-load_rules() -> dict          # loads download_rules.json
-save_rules(rules: dict)       # writes with close/backup/write/restart cycle
-check_existing_rules(title, rules) -> list    # fuzzy match by title
-create_rule_template(title, platform) -> dict # TV episode rule template
-backup_rules() -> str         # returns backup file path
+load_rules() -> dict                                   # loads download_rules.json
+save_rules(rules: dict) -> None                        # writes directly (caller manages close/restart)
+check_existing_rules(title, rules) -> list             # case-insensitive exact match
+create_rule_template(title, platform) -> dict          # TV episode rule
+create_film_rule_template(title, tag) -> dict          # film download rule
+clean_title_for_search(title) -> str                   # strips punctuation
+backup_rules() -> Path                                 # returns snapshot directory path
 is_qbittorrent_running() -> bool
 close_qbittorrent() -> bool
 start_qbittorrent() -> bool

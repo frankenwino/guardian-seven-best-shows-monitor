@@ -3,9 +3,11 @@
 ## Project
 
 - **Name:** Guardian Seven Best Shows Monitor
-- **Language:** Python 3.14 (venv at `./venv/`)
+- **Language:** Python 3.14.4 (system Python at `/usr/bin/python3`; venv at `./venv/` symlinks to it)
 - **Entry point:** `guardian_monitor.py` (CLI wrapper) → `app/main.py` (orchestrator)
-- **Runtime:** Direct Python via venv; cron-scheduled on the iMac at `/home/andy/Repos/guardian-seven-best-shows-monitor/`
+- **Runtime:** Direct Python via venv; cron-scheduled at `/home/andy/Repos/guardian-seven-best-shows-monitor/`
+- **mypy target:** Python 3.10 (see `pyproject.toml` — this is the minimum compatibility target for type checking, not the runtime version)
+- **Venv note:** The venv symlinks to the system Python. If the system Python version changes, delete and rebuild: `rm -rf venv && python3 -m venv venv && venv/bin/pip install -r requirements.txt`
 
 ## Directory Structure
 
@@ -31,6 +33,7 @@ guardian-seven-best-shows-monitor/
 │   ├── test_storage.py
 │   ├── test_parsing.py          # Parsing tests with realistic Guardian HTML fixtures
 │   ├── test_orchestration.py    # check_for_new_shows + _save_shows_data tests
+│   ├── test_qbittorrent_rules.py # Rule template, title cleaning, load/save/backup
 │   ├── test_integration.py      # Network integration tests (marked 'integration')
 │   └── fixtures/
 │       ├── sample_article.html
@@ -44,14 +47,18 @@ guardian-seven-best-shows-monitor/
 ├── requirements.txt             # Dependencies
 ├── data/                        # JSON persistence (gitignored)
 ├── logs/                        # Timestamped logs (gitignored)
-└── specs/                       # Feature specifications
+└── specs/                       # Completed feature specifications (A–D)
+    ├── A_pytest_configuration.md
+    ├── B_json_validation.md
+    ├── C_document_demo_scripts.md
+    └── D_type_checking.md
 ```
 
 ## Technology Stack
 
 | Layer | Technology |
 |---|---|
-| Language | Python 3.14 |
+| Language | Python 3.14.4 (system Python, venv at `./venv/`) |
 | Guardian data source | Guardian Content API (REST, free key required) |
 | Discord | discord-webhook library |
 | Config | configparser (config.ini) + python-dotenv (.env) |

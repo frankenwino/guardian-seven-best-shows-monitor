@@ -17,7 +17,7 @@ cp .env.example .env
 # Edit .env — add DISCORD_WEBHOOK_URL and GUARDIAN_API_KEY
 
 # 3. Test
-python guardian_monitor.py --test
+python guardian_monitor.py test
 
 # 4. Run
 python guardian_monitor.py
@@ -32,7 +32,7 @@ DISCORD_WEBHOOK_URL=https://discord.com/api/webhooks/YOUR_WEBHOOK_ID/YOUR_TOKEN
 # Guardian Content API key (required — free at open-platform.theguardian.com/access)
 GUARDIAN_API_KEY=your_guardian_api_key_here
 
-# Discord bot token (only needed for bulk-delete channel messages feature)
+# Discord bot token (not currently used by the application)
 DISCORD_BOT_TOKEN=your_bot_token_here
 ```
 
@@ -43,10 +43,10 @@ DISCORD_BOT_TOKEN=your_bot_token_here
 ## Commands
 
 ```bash
-python guardian_monitor.py           # Check for new shows (default)
-python guardian_monitor.py --test    # Test all components
-python guardian_monitor.py --status  # Show current status
-python guardian_monitor.py --config  # Show loaded configuration
+python guardian_monitor.py          # Check for new shows (default)
+python guardian_monitor.py test     # Test all components
+python guardian_monitor.py status   # Show current status
+python guardian_monitor.py config   # Show loaded configuration
 ```
 
 ## Scheduling
@@ -73,7 +73,7 @@ Configured in `config.ini` under `series_urls` (comma-separated). Three series a
 
 To add next year's series, uncomment the relevant lines in `config.ini` when The Guardian publishes them.
 
-**Note:** qBittorrent rules are created for `weekly` and `annual_tv` articles. Film roundups (`annual_film`) are skipped — film titles don't follow TV episode naming conventions.
+qBittorrent rules are created for all three types: TV episode rules for `weekly` and `annual_tv`, film download rules for `annual_film`.
 
 ## App Settings (`config.ini`)
 
@@ -102,7 +102,7 @@ log_file = logs/guardian_monitor.log
 
 ## qBittorrent Integration
 
-Automatically creates RSS download rules for TV shows found in Guardian articles:
+Automatically creates RSS download rules for shows and films found in Guardian articles:
 
 ```bash
 # Analyse shows vs existing qBittorrent rules
@@ -117,14 +117,14 @@ python app/qbittorrent_rules.py create --apply --auto-qbt
 # Check qBittorrent process status
 python app/qbittorrent_rules.py status
 
-# Show backup files status
+# Show backup snapshot status
 python app/qbittorrent_rules.py backups
 
-# Clean up old backup files (keeps 10 most recent)
+# Clean up old backups (keeps 10 most recent snapshots)
 python app/qbittorrent_rules.py cleanup
 ```
 
-Rules are created enabled and ready to download. qBittorrent must be closed to write its config — the tool handles this automatically with `--auto-qbt`, including backup and rollback on failure.
+Rules are created enabled and ready to download. qBittorrent must be closed to write its config — the tool handles this automatically with `--auto-qbt`, including backup and rollback on failure. Each backup is a timestamped snapshot directory containing gzip-compressed copies of `download_rules.json`, `feeds.json`, and `categories.json`.
 
 ## Data Storage
 
@@ -136,25 +136,25 @@ Rules are created enabled and ready to download. qBittorrent must be closed to w
 
 ```bash
 # View statistics
-python app/storage_utils.py stats
+python -m app.storage_utils stats
 
 # Search shows history
-python app/storage_utils.py search "netflix"
+python -m app.storage_utils search "netflix"
 
 # View recent history
-python app/storage_utils.py history --limit 10
+python -m app.storage_utils history --limit 10
 
 # Clean up old processed articles
-python app/storage_utils.py cleanup-articles --max 100
+python -m app.storage_utils cleanup-articles --max 100
 ```
 
 ## Log Management
 
-When `log_to_file = true` in `config.ini`, each run creates a timestamped log file. Automatically keeps only the 10 most recent.
+When `log_to_file = true` in `config.ini`, each run creates a timestamped log file. Automatically keeps only the 100 most recent.
 
 ```bash
-python app/log_manager.py status   # View log files
-python app/log_manager.py cleanup  # Remove old logs
+python -m app.log_manager status   # View log files
+python -m app.log_manager cleanup  # Remove old logs
 ```
 
 ## Troubleshooting
@@ -162,7 +162,7 @@ python app/log_manager.py cleanup  # Remove old logs
 **"No articles found"**
 - Check that `GUARDIAN_API_KEY` is set in `.env`
 - Verify the key is valid at [open-platform.theguardian.com](https://open-platform.theguardian.com)
-- Run `python guardian_monitor.py --test`
+- Run `python guardian_monitor.py test`
 
 **"Discord webhook not configured"**
 - Set `DISCORD_WEBHOOK_URL` in `.env`
@@ -194,7 +194,7 @@ guardian-seven-best-shows-monitor/
 ├── tests/                  # pytest unit and integration tests
 ├── data/                   # JSON storage (gitignored)
 ├── logs/                   # Log files (gitignored)
-├── specs/                  # Feature specifications
+├── specs/                  # Completed feature specifications
 ├── guardian_monitor.py     # CLI entry point
 ├── config.ini              # App configuration
 ├── .env                    # Secrets (gitignored)
