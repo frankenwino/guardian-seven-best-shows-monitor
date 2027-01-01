@@ -5,7 +5,6 @@ Sends formatted notifications about new show recommendations to Discord.
 
 from discord_webhook import DiscordEmbed, DiscordWebhook
 import os
-from dotenv import load_dotenv
 from typing import List, Dict, Optional
 import logging
 from datetime import datetime
@@ -17,24 +16,8 @@ logger = logging.getLogger(__name__)
 class GuardianDiscordBot:
     """Discord bot for sending Guardian Seven Best Shows notifications."""
     
-    def __init__(self, env_path: Optional[str] = None):
-        """
-        Initialize Discord bot with webhook configuration.
-        
-        Args:
-            env_path: Path to .env file. Defaults to project root.
-        """
-        # Load environment variables
-        if env_path:
-            load_dotenv(env_path)
-        else:
-            # Try to load from project root
-            env_file = os.path.join(os.path.dirname(__file__), '..', '.env')
-            if os.path.exists(env_file):
-                load_dotenv(env_file)
-            else:
-                load_dotenv()  # Load from system environment
-        
+    def __init__(self) -> None:
+        """Initialize Discord bot with webhook configuration."""
         self.webhook_url = os.getenv('DISCORD_WEBHOOK_URL')
         
         if not self.webhook_url:

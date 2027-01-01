@@ -1,6 +1,6 @@
 """Unit tests for GuardianDiscordBot."""
 
-from unittest.mock import MagicMock, patch, call
+from unittest.mock import MagicMock, patch
 import pytest
 
 from app.discord_bot import GuardianDiscordBot
@@ -9,19 +9,15 @@ from app.discord_bot import GuardianDiscordBot
 @pytest.fixture
 def bot():
     """GuardianDiscordBot with a test webhook URL."""
-    with patch("app.discord_bot.load_dotenv"):
-        with patch.dict("os.environ", {"DISCORD_WEBHOOK_URL": "https://discord.com/api/webhooks/test/token"}):
-            return GuardianDiscordBot()
+    with patch.dict("os.environ", {"DISCORD_WEBHOOK_URL": "https://discord.com/api/webhooks/test/token"}):
+        return GuardianDiscordBot()
 
 
 @pytest.fixture
 def bot_no_webhook():
     """GuardianDiscordBot with no webhook URL configured."""
-    with patch("app.discord_bot.load_dotenv"):
-        with patch.dict("os.environ", {}, clear=True):
-            import os
-            os.environ.pop("DISCORD_WEBHOOK_URL", None)
-            return GuardianDiscordBot()
+    with patch.dict("os.environ", {}, clear=True):
+        return GuardianDiscordBot()
 
 
 @pytest.fixture
