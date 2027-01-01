@@ -23,7 +23,7 @@
 ## Completeness Gaps
 
 **1. qBittorrent subprocess methods and maintenance paths have no pytest coverage**
-Covered in `tests/test_qbittorrent_rules.py`: both templates, `clean_title_for_search` (including apostrophe gluing, hyphen preservation, ampersand/colon spacing), `check_existing_rules`, `load_rules`/`save_rules`, and `backup_rules` snapshot behaviour. Covered in `tests/test_config.py`: Guardian API key loading from `.env`, the startup warning when it is absent, and its summary/`__str__` reporting. Covered in `tests/test_scraper.py`: explicit-over-environment API key precedence. Still untested: `close_qbittorrent`, `start_qbittorrent`, `is_qbittorrent_running`, `create_missing_rules`, `analyze_shows`, and every path in `clean_rule_punctuation.py` (`clean_path_suffix`, `fix_rule`, apply/abort branches).
+Covered in `tests/test_qbittorrent_rules.py`: both templates, `clean_title_for_search` (including apostrophe gluing, hyphen preservation, ampersand/colon spacing), `check_existing_rules`, `load_rules`/`save_rules`, and `backup_rules` snapshot behaviour. Covered in `tests/test_config.py`: Guardian API key loading from `.env`, the startup warning when it is absent, and its summary/`__str__` reporting. Covered in `tests/test_scraper.py`: explicit-over-environment API key precedence. Covered in `tests/test_subprocess_methods.py`: `is_qbittorrent_running` (both process names, exception path), `close_qbittorrent` (graceful shutdown, force-kill fallback, unkillable, exception), and `start_qbittorrent` (already running, process appears, timeout, exception). Covered in `tests/test_clean_rule_punctuation.py`: `clean_path_suffix` (trailing segment replacement, no-match, partial-match guard, colon, hyphen), `fix_rule` (apostrophe, colon, hyphen-only no-op, legacy `mustContain 1080` rewrite, pipe-variant preserved, regex-variant preserved, clean-equals-key no-op, multiple tags), and `main()` (dry-run diff, no-fixes-needed, apply when not running, abort when running without `--auto-qbt`, `--auto-qbt` close/restart, abort when close fails, restart after write exception). Still untested: `create_missing_rules` and `analyze_shows`.
 
 **2. `specs/` directory contents**
 Four completed feature specification files (A–D: pytest setup, JSON validation, demo script documentation, mypy configuration). Historical design documents — all four specs are implemented.
@@ -58,6 +58,6 @@ Templates reference the `AlexTV` and `Films` categories and assume they already 
 
 ## Recommendations
 
-1. Add pytest coverage for `close_qbittorrent` / `start_qbittorrent` (mocked `subprocess`) and for `clean_rule_punctuation.fix_rule` with rules containing apostrophes, colons, hyphens, and hand-crafted `mustContain` variants.
+1. Add pytest coverage for `create_missing_rules` and `analyze_shows` (the two remaining untested paths in `app/qbittorrent_rules.py`).
 2. Remove `DISCORD_BOT_TOKEN` from `.env.example` or comment it as unused, to avoid confusion.
 3. Consider having `create_missing_rules` and `_manage_qbittorrent_rules` verify their target categories exist in `categories.json` before writing rules.
