@@ -259,9 +259,19 @@ class GuardianMonitor:
                 created_count += 1
                 self.logger.info(f"Created {rule_type} rule for: {title} (tag: {tag})")
 
+            missing_cats = self.qbt_manager.get_missing_categories(
+                {title: rule for title, rule in new_rules.items()
+                 if title not in existing_rules}
+            )
+            if missing_cats:
+                names = ", ".join(sorted(missing_cats))
+                raise Exception(
+                    f"Cannot write rules — categories missing from categories.json: {names}. "
+                    "Create them in qBittorrent (Settings → Categories) first."
+                )
+
             self.qbt_manager.save_rules(new_rules)
             self.logger.info(f"Successfully added {created_count} new qBittorrent rules")
-
             if was_running:
                 self.logger.info("Restarting qBittorrent...")
                 if self.qbt_manager.start_qbittorrent():

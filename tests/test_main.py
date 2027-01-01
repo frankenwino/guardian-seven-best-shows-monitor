@@ -158,6 +158,7 @@ class TestManageQbittorrentRules:
         monitor.qbt_manager.is_qbittorrent_running.return_value = False
         monitor.qbt_manager.backup_rules.return_value = "/tmp/backup.json.gz"
         monitor.qbt_manager.create_film_rule_template.return_value = {"enabled": True}
+        monitor.qbt_manager.get_missing_categories.return_value = set()
 
         monitor._manage_qbittorrent_rules(sample_shows, series_type="annual_film")
 
@@ -170,6 +171,7 @@ class TestManageQbittorrentRules:
         monitor.qbt_manager.is_qbittorrent_running.return_value = False
         monitor.qbt_manager.backup_rules.return_value = "/tmp/backup.json.gz"
         monitor.qbt_manager.create_rule_template.return_value = {"torrentParams": {"tags": []}, "enabled": True}
+        monitor.qbt_manager.get_missing_categories.return_value = set()
 
         monitor._manage_qbittorrent_rules(sample_shows, series_type="weekly")
 
@@ -182,6 +184,7 @@ class TestManageQbittorrentRules:
         monitor.qbt_manager.is_qbittorrent_running.return_value = False
         monitor.qbt_manager.backup_rules.return_value = "/tmp/backup.json.gz"
         monitor.qbt_manager.create_rule_template.return_value = {"torrentParams": {"tags": []}, "enabled": True}
+        monitor.qbt_manager.get_missing_categories.return_value = set()
 
         monitor._manage_qbittorrent_rules(sample_shows, series_type="annual_tv")
 
@@ -194,6 +197,7 @@ class TestManageQbittorrentRules:
         monitor.qbt_manager.is_qbittorrent_running.return_value = False
         monitor.qbt_manager.backup_rules.return_value = "/tmp/backup.json.gz"
         monitor.qbt_manager.create_rule_template.return_value = {"torrentParams": {"tags": []}, "enabled": True}
+        monitor.qbt_manager.get_missing_categories.return_value = set()
 
         # No series_type arg — should default to weekly and proceed normally
         monitor._manage_qbittorrent_rules(sample_shows)

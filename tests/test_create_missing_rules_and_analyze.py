@@ -322,3 +322,118 @@ class TestCreateMissingRulesLiveAutoQbt:
                             with patch.object(manager, "start_qbittorrent") as mock_start:
                                 manager.create_missing_rules(dry_run=False, auto_manage_qbt=True)
         mock_start.assert_called_once()
+
+
+# ---------------------------------------------------------------------------
+# get_missing_categories
+# ---------------------------------------------------------------------------
+
+class TestGetMissingCategories:
+    """Tests for the get_missing_categories helper."""
+
+    def _make_rules(self, *categories: str) -> dict:
+        """Build a minimal rules dict with one rule per category name."""
+        return {
+            f"Show {i}": {"assignedCategory": cat, "torrentParams": {"category": cat}}
+            for i, cat in enumerate(categories)
+        }
+
+    def test_no_missing_when_all_present(self, manager, tmp_path):
+        cats_file = tmp_path / "categories.json"
+        cats_file.write_text('{"AlexTV": {"save_path": "/tmp"}, "Films": {"save_path": "/tmp"}}')
+        rules = self._make_rules("AlexTV", "Films")
+        assert manager.get_missing_categories(rules, categories_file=cats_file) == set()
+
+    def test_returns_missing_category(self, manager, tmp_path):
+        cats_file = tmp_path / "categories.json"
+        cats_file.write_text('{"AlexTV": {"save_path": "/tmp"}}')
+        rules = self._make_rules("AlexTV", "Films")
+        missing = manager.get_missing_categories(rules, categories_file=cats_file)
+        assert missing == {"Films"}
+
+    def test_returns_all_missing_when_file_absent(self, manager, tmp_path):
+        cats_file = tmp_path / "does_not_exist.json"
+        rules = self._make_rules("AlexTV", "Films")
+        missing = manager.get_missing_categories(rules, categories_file=cats_file)
+        assert missing == {"AlexTV", "Films"}
+
+    def test_returns_all_missing_when_file_unreadable(self, manager, tmp_path):
+        cats_file = tmp_path / "categories.json"
+        cats_file.write_text("not valid json {{{")
+        rules = self._make_rules("AlexTV")
+        missing = manager.get_missing_categories(rules, categories_file=cats_file)
+        assert missing == {"AlexTV"}
+
+    def test_empty_rules_returns_empty_set(self, manager, tmp_path):
+        cats_file = tmp_path / "categories.json"
+        cats_file.write_text('{"AlexTV": {"save_path": "/tmp"}}')
+        assert manager.get_missing_categories({}, categories_file=cats_file) == set()
+
+    def test_rule_without_assigned_category_is_ignored(self, manager, tmp_path):
+        cats_file = tmp_path / "categories.json"
+        cats_file.write_text('{}')
+        rules = {"Bare Rule": {"mustContain": "something"}}
+        assert manager.get_missing_categories(rules, categories_file=cats_file) == set()
+
+    def test_deduplicates_repeated_category(self, manager, tmp_path):
+        cats_file = tmp_path / "categories.json"
+        cats_file.write_text('{}')
+        # Two rules both using "AlexTV" — should appear only once in the result.
+        rules = self._make_rules("AlexTV", "AlexTV")
+        missing = manager.get_missing_categories(rules, categories_file=cats_file)
+        assert missing == {"AlexTV"}
+
+
+# ---------------------------------------------------------------------------
+# create_missing_rules — category guard (live run)
+# ---------------------------------------------------------------------------
+
+class TestCreateMissingRulesCategoryGuard:
+    """The live run must abort before save_rules when a required category is absent."""
+
+    def test_aborts_when_category_missing(self, manager, tmp_path, capsys):
+        shows = [_make_show("New Show")]
+        # Point the manager at a categories file that does not contain AlexTV.
+        cats_file = tmp_path / "categories.json"
+        cats_file.write_text('{"Films": {"save_path": "/tmp"}}')
+
+        with patch.object(manager, "get_guardian_shows", return_value=shows):
+            with patch.object(manager, "is_qbittorrent_running", return_value=False):
+                with patch.object(manager, "backup_rules", return_value=Path("/tmp/snap")):
+                    with patch.object(manager, "save_rules") as mock_save:
+                        # Bypass the real filesystem lookup by patching get_missing_categories
+                        with patch.object(manager, "get_missing_categories", return_value={"AlexTV"}):
+                            manager.create_missing_rules(dry_run=False, auto_manage_qbt=False)
+        mock_save.assert_not_called()
+        out = capsys.readouterr().out
+        assert "AlexTV" in out
+        assert "categories.json" in out
+
+    def test_does_not_abort_when_all_categories_present(self, manager, capsys):
+        shows = [_make_show("New Show")]
+        with patch.object(manager, "get_guardian_shows", return_value=shows):
+            with patch.object(manager, "is_qbittorrent_running", return_value=False):
+                with patch.object(manager, "backup_rules", return_value=Path("/tmp/snap")):
+                    with patch.object(manager, "get_missing_categories", return_value=set()):
+                        with patch.object(manager, "save_rules") as mock_save:
+                            manager.create_missing_rules(dry_run=False, auto_manage_qbt=False)
+        mock_save.assert_called_once()
+
+    def test_category_guard_not_checked_in_dry_run(self, manager, capsys):
+        shows = [_make_show("New Show")]
+        with patch.object(manager, "get_guardian_shows", return_value=shows):
+            with patch.object(manager, "get_missing_categories") as mock_check:
+                manager.create_missing_rules(dry_run=True)
+        mock_check.assert_not_called()
+
+    def test_error_message_lists_all_missing_categories(self, manager, capsys):
+        shows = [_make_show("New Show")]
+        with patch.object(manager, "get_guardian_shows", return_value=shows):
+            with patch.object(manager, "is_qbittorrent_running", return_value=False):
+                with patch.object(manager, "backup_rules", return_value=Path("/tmp/snap")):
+                    with patch.object(manager, "save_rules"):
+                        with patch.object(manager, "get_missing_categories", return_value={"AlexTV", "Films"}):
+                            manager.create_missing_rules(dry_run=False, auto_manage_qbt=False)
+        out = capsys.readouterr().out
+        assert "AlexTV" in out
+        assert "Films" in out

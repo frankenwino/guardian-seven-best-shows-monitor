@@ -297,6 +297,48 @@ class QBittorrentRulesManager:
                 matches.append(f"Exact: {key}")
         return matches
     
+    def get_missing_categories(
+        self,
+        rules_to_add: Dict,
+        categories_file: Optional[Path] = None,
+    ) -> Set[str]:
+        """Return the set of category names referenced by *rules_to_add* that do
+        not exist in *categories_file* (defaults to the standard qBittorrent
+        ``categories.json``).
+
+        If *categories_file* is absent or unreadable, every referenced category
+        is treated as missing so that callers fail safe rather than silently
+        writing rules that qBittorrent cannot resolve.
+
+        Args:
+            rules_to_add:     Dict mapping rule names → rule dicts, exactly as
+                              they would be written to ``download_rules.json``.
+            categories_file:  Override the default path for testing.
+
+        Returns:
+            A (possibly empty) set of category name strings.
+        """
+        if categories_file is None:
+            categories_file = Path.home() / ".config" / "qBittorrent" / "categories.json"
+
+        try:
+            with open(categories_file, "r", encoding="utf-8") as f:
+                known: Set[str] = set(json.load(f).keys())
+        except FileNotFoundError:
+            logger.warning(f"categories.json not found at {categories_file} — treating all categories as missing")
+            known = set()
+        except Exception as e:
+            logger.warning(f"Could not read categories.json: {e} — treating all categories as missing")
+            known = set()
+
+        referenced: Set[str] = set()
+        for rule in rules_to_add.values():
+            cat = rule.get("assignedCategory") or rule.get("torrentParams", {}).get("category")
+            if cat:
+                referenced.add(cat)
+
+        return referenced - known
+
     def clean_title_for_search(self, title: str) -> str:
         """Clean a show title for use in search tokens, paths and tags.
 
@@ -564,6 +606,16 @@ class QBittorrentRulesManager:
                     new_rules[title] = rule
             
             if not dry_run:
+                # Verify all referenced categories exist before writing
+                new_entries = {title: new_rules[title] for title in (show['title'] for show in shows_needing_rules)}
+                missing_cats = self.get_missing_categories(new_entries)
+                if missing_cats:
+                    names = ", ".join(sorted(missing_cats))
+                    print(f"\n❌ Cannot write rules — the following categories do not exist in "
+                          f"categories.json: {names}")
+                    print("   Create them in qBittorrent (Settings → Categories) and try again.")
+                    return
+
                 # Save the rules
                 self.save_rules(new_rules)
                 print(f"\n✅ Successfully added {len(shows_needing_rules)} new rules!")

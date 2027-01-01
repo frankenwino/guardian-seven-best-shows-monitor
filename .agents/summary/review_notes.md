@@ -31,8 +31,11 @@ Four completed feature specification files (A–D: pytest setup, JSON validation
 **3. `DISCORD_BOT_TOKEN` in `.env.example` but unused**
 The token is listed but no code reads it. The integration uses only `DISCORD_WEBHOOK_URL`.
 
-**4. Rule categories are assumed, not created**
-Templates reference the `AlexTV` and `Films` categories and assume they already exist in `~/.config/qBittorrent/categories.json`. If a category is missing, qBittorrent resolves rules against whatever exists at load time — the monitor never creates or repairs categories.
+**4. Rule categories are assumed, not created** *(resolved)*
+Templates reference the `AlexTV` and `Films` categories and assume they already exist in `~/.config/qBittorrent/categories.json`. Fixed: `QBittorrentRulesManager.get_missing_categories(rules_to_add, categories_file)` reads `categories.json` and returns the set of category names referenced by the rules that are absent. Both write paths now call it before writing:
+- `create_missing_rules` (standalone CLI): aborts with a user-facing error listing the missing category names and instructing the user to create them in qBittorrent Settings → Categories.
+- `_manage_qbittorrent_rules` (`app/main.py`): raises an exception so the existing error handler in `check_for_new_shows` logs it and optionally sends a Discord error notification.
+If `categories.json` is absent or unreadable, every referenced category is treated as missing so both paths fail safe. Covered in `tests/test_create_missing_rules_and_analyze.py` (`TestGetMissingCategories`, `TestCreateMissingRulesCategoryGuard`: 11 new tests) and `tests/test_main.py` (`TestManageQbittorrentRules`: existing 4 tests updated to stub `get_missing_categories.return_value = set()`).
 
 ---
 
@@ -59,4 +62,4 @@ Templates reference the `AlexTV` and `Films` categories and assume they already 
 ## Recommendations
 
 1. Remove `DISCORD_BOT_TOKEN` from `.env.example` or comment it as unused, to avoid confusion.
-2. Consider having `create_missing_rules` and `_manage_qbittorrent_rules` verify their target categories exist in `categories.json` before writing rules.
+2. ~~Consider having `create_missing_rules` and `_manage_qbittorrent_rules` verify their target categories exist in `categories.json` before writing rules.~~ *(done — see Completeness Gap 4)*
