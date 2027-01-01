@@ -40,8 +40,16 @@ class TestCleanTitleForSearch:
     def test_removes_punctuation(self, manager):
         assert manager.clean_title_for_search("It's a Test!") == "Its a Test"
 
-    def test_removes_colons_and_dashes(self, manager):
-        assert manager.clean_title_for_search("Show: Sub-Title") == "Show SubTitle"
+    def test_removes_colons_keeps_hyphens(self, manager):
+        assert manager.clean_title_for_search("Show: Sub-Title") == "Show Sub-Title"
+
+    def test_apostrophe_glues_possessive(self, manager):
+        assert manager.clean_title_for_search("Dad’s House") == "Dads House"
+
+    def test_ampersand_and_colon_become_spaces(self, manager):
+        assert manager.clean_title_for_search("Billy & Molly: An Otter Love Story") == (
+            "Billy Molly An Otter Love Story"
+        )
 
     def test_collapses_multiple_spaces(self, manager):
         assert manager.clean_title_for_search("Too  Many   Spaces") == "Too Many Spaces"
@@ -103,9 +111,9 @@ class TestCreateRuleTemplate:
         rule = manager.create_rule_template("My New Show")
         assert rule["episodeFilter"] == "1x1-;"
 
-    def test_tag_is_original_title(self, manager):
+    def test_tag_is_cleaned_title(self, manager):
         rule = manager.create_rule_template("It's My Show!")
-        assert rule["torrentParams"]["tags"] == ["It's My Show!"]
+        assert rule["torrentParams"]["tags"] == ["Its My Show"]
 
     def test_enabled_by_default(self, manager):
         rule = manager.create_rule_template("My New Show")
@@ -116,9 +124,15 @@ class TestCreateRuleTemplate:
         assert rule["useRegex"] is False
 
     def test_title_with_special_chars_in_save_path(self, manager):
-        # Save path uses original title, not cleaned title
+        # Punctuation never reaches the save path - only the rule key keeps it
         rule = manager.create_rule_template("Agatha Christie's Poirot")
-        assert rule["savePath"].endswith("Agatha Christie's Poirot")
+        assert rule["savePath"].endswith("Agatha Christies Poirot")
+
+    def test_hyphen_preserved_in_save_path_and_must_contain(self, manager):
+        rule = manager.create_rule_template("X-Men: The Animated Series")
+        assert rule["savePath"].endswith("X-Men The Animated Series")
+        assert rule["mustContain"] == "X-Men The Animated Series 1080 265"
+        assert rule["torrentParams"]["tags"] == ["X-Men The Animated Series"]
 
 
 class TestCreateFilmRuleTemplate:
@@ -191,7 +205,12 @@ class TestCreateFilmRuleTemplate:
 
     def test_title_with_special_chars_in_save_path(self, manager):
         rule = manager.create_film_rule_template("Schindler's List")
-        assert rule["savePath"].endswith("Schindler's List")
+        assert rule["savePath"].endswith("Schindlers List")
+
+    def test_hyphen_preserved_in_film_save_path(self, manager):
+        rule = manager.create_film_rule_template("Spider-Man: Homecoming")
+        assert rule["savePath"].endswith("Spider-Man Homecoming")
+        assert rule["mustContain"] == "Spider-Man Homecoming 1080 265"
 
 
 class TestCheckExistingRules:

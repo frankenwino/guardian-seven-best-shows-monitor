@@ -298,12 +298,22 @@ class QBittorrentRulesManager:
         return matches
     
     def clean_title_for_search(self, title: str) -> str:
-        """Clean show title for search - remove punctuation and special characters."""
+        """Clean a show title for use in search tokens, paths and tags.
+
+        Apostrophes (straight and curly) are deleted so possessives stay
+        glued ("Dad’s House" -> "Dads House"). Other punctuation becomes a
+        space, hyphens are kept ("Sub-Title" stays "Sub-Title"), and runs of
+        whitespace collapse to a single space. The raw title is only meant to
+        survive as the rule's main key; every other rule field should use the
+        cleaned form returned here.
+        """
         import re
-        # Remove all punctuation and special characters, keep only alphanumeric and spaces
-        cleaned = re.sub(r'[^\w\s]', '', title)
-        # Replace multiple spaces with single space and strip
-        cleaned = re.sub(r'\s+', ' ', cleaned).strip()
+        # Delete apostrophes so possessives remain single tokens
+        no_apostrophes = re.sub(r"['’`]", '', title)
+        # Replace remaining punctuation with a space, keep word chars, spaces and hyphens
+        spaced = re.sub(r'[^\w\s-]', ' ', no_apostrophes)
+        # Collapse whitespace runs and strip
+        cleaned = re.sub(r'\s+', ' ', spaced).strip()
         return cleaned
     
     def create_film_rule_template(self, film_title: str, tag: str = "Guardian Annual Film") -> Dict:
@@ -319,7 +329,8 @@ class QBittorrentRulesManager:
         must_not_contain = ".exe|.zip|2160|4K|8K"
 
         category = "Films"
-        save_path = str(Path.home() / "Torrents" / "Complete" / category / film_title)
+        # Path and tag use the cleaned title: punctuation only ever lives in the rule key
+        save_path = str(Path.home() / "Torrents" / "Complete" / category / clean_title)
         tags = [tag]
 
         return {
@@ -369,8 +380,9 @@ class QBittorrentRulesManager:
         must_not_contain = ".exe|.zip|2160|4K|8K"
 
         category = "AlexTV"
-        save_path = str(Path.home() / "Torrents" / "Complete" / category / show_title)
-        tags = [show_title]
+        # Path and tag use the cleaned title: punctuation only ever lives in the rule key
+        save_path = str(Path.home() / "Torrents" / "Complete" / category / clean_title)
+        tags = [clean_title]
 
         return {
             "addPaused": None,
