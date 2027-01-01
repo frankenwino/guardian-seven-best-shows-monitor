@@ -36,7 +36,7 @@ GUARDIAN_API_KEY=your_guardian_api_key_here
 DISCORD_BOT_TOKEN=your_bot_token_here
 ```
 
-**Getting a Guardian API key:** Register at [open-platform.theguardian.com/access](https://open-platform.theguardian.com/access). The free developer tier allows 12 calls/second and 5,000 calls/day — well within what this tool needs.
+**Getting a Guardian API key:** Register at [open-platform.theguardian.com/access](https://open-platform.theguardian.com/access). The free developer tier allows 12 calls/second and 5,000 calls/day — well within what this tool needs. The key is validated at startup: a missing `GUARDIAN_API_KEY` logs a warning and the run reports it in `python guardian_monitor.py config` output, instead of failing silently at the first API call.
 
 **Getting a Discord webhook URL:** Server Settings → Integrations → Webhooks → New Webhook → copy URL.
 

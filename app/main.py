@@ -44,7 +44,8 @@ class GuardianMonitor:
                 timeout=config.request_timeout,
                 user_agent=config.user_agent,
                 retry_attempts=config.retry_attempts,
-                retry_delay=config.retry_delay
+                retry_delay=config.retry_delay,
+                api_key=config.guardian_api_key,
             )
             self.storage = ShowDataStorage(data_dir=str(config.get_data_directory_path()))
             self.discord_bot = GuardianDiscordBot() if config.is_discord_configured() else None

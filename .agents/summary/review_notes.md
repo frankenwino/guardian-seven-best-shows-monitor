@@ -22,23 +22,31 @@
 
 ## Completeness Gaps
 
-**1. `GUARDIAN_API_KEY` not in Config**
-Loaded directly by `app/scraper.py` via `os.getenv` — absent from `config.get_summary()` output and not validated on startup. Fails silently until the first API call. When debugging "no articles found", check this first.
+**1. qBittorrent subprocess methods and maintenance paths have no pytest coverage**
+Covered in `tests/test_qbittorrent_rules.py`: both templates, `clean_title_for_search` (including apostrophe gluing, hyphen preservation, ampersand/colon spacing), `check_existing_rules`, `load_rules`/`save_rules`, and `backup_rules` snapshot behaviour. Covered in `tests/test_config.py`: Guardian API key loading from `.env`, the startup warning when it is absent, and its summary/`__str__` reporting. Covered in `tests/test_scraper.py`: explicit-over-environment API key precedence. Still untested: `close_qbittorrent`, `start_qbittorrent`, `is_qbittorrent_running`, `create_missing_rules`, `analyze_shows`, and every path in `clean_rule_punctuation.py` (`clean_path_suffix`, `fix_rule`, apply/abort branches).
 
-**2. qBittorrent subprocess methods and maintenance paths have no pytest coverage**
-Covered in `tests/test_qbittorrent_rules.py`: both templates, `clean_title_for_search` (including apostrophe gluing, hyphen preservation, ampersand/colon spacing), `check_existing_rules`, `load_rules`/`save_rules`, and `backup_rules` snapshot behaviour. Still untested: `close_qbittorrent`, `start_qbittorrent`, `is_qbittorrent_running`, `create_missing_rules`, `analyze_shows`, and every path in `clean_rule_punctuation.py` (`clean_path_suffix`, `fix_rule`, apply/abort branches).
-
-**3. `app/discord_bot.py` loads `.env` redundantly**
+**2. `app/discord_bot.py` loads `.env` redundantly**
 `GuardianDiscordBot.__init__` calls `load_dotenv` itself, duplicating what `app/config.py` already does. Harmless, but means Discord can be constructed in isolation without `Config` being loaded.
 
-**4. `specs/` directory contents**
+**3. `specs/` directory contents**
 Four completed feature specification files (A–D: pytest setup, JSON validation, demo script documentation, mypy configuration). Historical design documents — all four specs are implemented.
 
-**5. `DISCORD_BOT_TOKEN` in `.env.example` but unused**
+**4. `DISCORD_BOT_TOKEN` in `.env.example` but unused**
 The token is listed but no code reads it. The integration uses only `DISCORD_WEBHOOK_URL`.
 
-**6. Rule categories are assumed, not created**
+**5. Rule categories are assumed, not created**
 Templates reference the `AlexTV` and `Films` categories and assume they already exist in `~/.config/qBittorrent/categories.json`. If a category is missing, qBittorrent resolves rules against whatever exists at load time — the monitor never creates or repairs categories.
+
+**6. Four pre-existing mypy errors in `app/scraper.py` and `app/main.py`**
+`app/scraper.py`: the Guardian API `params` dict is typed `dict[str, object]` (mixed str/int values trip the `requests.get` stub), and `parse_show_recommendations` assigns `BeautifulSoup | None` to a `BeautifulSoup`-typed variable. `app/main.py`: `_manage_qbittorrent_rules` appends `(show, rule_type, None)` tuples to a list inferred as `tuple[dict, str, str]`. All four exist at HEAD; fixing them means annotating the params dict as `dict[str, str]` (values are already stringified), introducing a separate `Optional[BeautifulSoup]` variable, and annotating the pending-rules list as `List[Tuple[Dict[str, str], str, Optional[str]]]`.
+
+---
+
+## Resolved Gaps
+
+**`GUARDIAN_API_KEY` ownership (fixed after the latest regeneration)**
+`Config` now loads `GUARDIAN_API_KEY` in `_load_env_file` alongside `DISCORD_WEBHOOK_URL`, warns at startup when it is missing, exposes `is_guardian_api_configured()`, and reports `guardian_api_configured` in `get_summary()` and `__str__`. `GuardianMonitor` passes `config.guardian_api_key` into `GuardianScraper(api_key=...)`; the scraper keeps an `os.getenv("GUARDIAN_API_KEY")` fallback so standalone and test construction without Config still resolves the key, with the explicit parameter taking precedence over the environment. Tests live in `tests/test_config.py` (env-file loading, missing-key warning, summary reporting) and `tests/test_scraper.py` (`TestApiKeyResolution`: explicit key wins, environment key used when no explicit key).
+
 
 ---
 
@@ -50,7 +58,7 @@ Templates reference the `AlexTV` and `Films` categories and assume they already 
 
 ## Recommendations
 
-1. Add `GUARDIAN_API_KEY` loading to `Config._load_env_file` and log a warning at startup if it is missing.
-2. Add pytest coverage for `close_qbittorrent` / `start_qbittorrent` (mocked `subprocess`) and for `clean_rule_punctuation.fix_rule` with rules containing apostrophes, colons, hyphens, and hand-crafted `mustContain` variants.
-3. Remove `DISCORD_BOT_TOKEN` from `.env.example` or comment it as unused, to avoid confusion.
-4. Consider having `create_missing_rules` and `_manage_qbittorrent_rules` verify their target categories exist in `categories.json` before writing rules.
+1. Add pytest coverage for `close_qbittorrent` / `start_qbittorrent` (mocked `subprocess`) and for `clean_rule_punctuation.fix_rule` with rules containing apostrophes, colons, hyphens, and hand-crafted `mustContain` variants.
+2. Remove `DISCORD_BOT_TOKEN` from `.env.example` or comment it as unused, to avoid confusion.
+3. Consider having `create_missing_rules` and `_manage_qbittorrent_rules` verify their target categories exist in `categories.json` before writing rules.
+4. Clear the four pre-existing mypy errors listed under Completeness Gaps item 6.

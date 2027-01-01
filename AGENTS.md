@@ -42,6 +42,7 @@ tests/                       → Pytest unit tests
 ├── test_parsing.py          → parse_show_recommendations with realistic HTML
 ├── test_orchestration.py    → check_for_new_shows + _save_shows_data flows
 ├── test_main.py             → Discord routing + qBt series_type branching
+├── test_config.py           → Config secret loading + startup validation warnings
 ├── test_discord_bot.py      → Embed content and routing
 ├── test_storage.py          → JSON persistence and corruption recovery
 ├── test_qbittorrent_rules.py → Rule templates, title cleaning, load/save/backup
@@ -78,7 +79,7 @@ graph LR
 | `config.ini` | URLs, timeouts, log settings, data path, HTTP settings | Yes |
 | `.env` | `DISCORD_WEBHOOK_URL`, `GUARDIAN_API_KEY` | No (`.env.example` tracked) |
 
-Config is loaded once at module import time via the global `config` instance in `app/config.py`. **Exception:** `GUARDIAN_API_KEY` is read directly by `app/scraper.py` via `os.getenv` — it is not part of the `Config` class and is not validated at startup. A missing key fails silently until the first API call. The tracked `config.ini` sets `log_to_file = true` while `config.ini.example` ships `false`.
+Config is loaded once at module import time via the global `config` instance in `app/config.py`. Both `.env` secrets are owned by `Config`: `GUARDIAN_API_KEY` is loaded alongside `DISCORD_WEBHOOK_URL`, validated with a startup warning when missing (a missing key previously failed silently until the first API call), exposed via `is_guardian_api_configured()`, and reported as `guardian_api_configured` in `get_summary()`/`__str__`. `GuardianMonitor` passes `config.guardian_api_key` into `GuardianScraper(api_key=...)`; the scraper keeps an `os.getenv("GUARDIAN_API_KEY")` fallback so standalone and test construction without Config still resolves the key. The tracked `config.ini` sets `log_to_file = true` while `config.ini.example` ships `false`.
 
 ## Data Files (in `data/`)
 
@@ -109,12 +110,14 @@ Config is loaded once at module import time via the global `config` instance in 
 
 ## Testing
 
-- **pytest** (`tests/`): Unit tests for scraper, storage, discord_bot, main orchestration, parsing, qBittorrent rules, and orchestration flows. Integration tests require network. Config in `pyproject.toml` (`testpaths = ["tests"]`, `integration` marker). Run with `-m "not integration"` to skip network tests.
+- **pytest** (`tests/`): Unit tests for scraper, storage, discord_bot, main orchestration, parsing, config secrets, qBittorrent rules, and orchestration flows. Integration tests require network. Config in `pyproject.toml` (`testpaths = ["tests"]`, `integration` marker). Run with `-m "not integration"` to skip network tests.
 - **`test_parsing.py`**: Tests `parse_show_recommendations` against `guardian_article_realistic.html` — covers pick-of-the-week detection, skip patterns (Privacy notice, Related:), platform extraction, description assembly, and body_html vs fetch_page routing.
+- **`test_config.py`**: Tests Config secret handling — Guardian API key loading from `.env`, the startup warning when it is absent, and its presence in the summary/`__str__` output.
+- **`test_scraper.py`**: Covers tag helpers, API fetching (including explicit-over-environment API key precedence), date/platform extraction, and show parsing against fixtures.
 - **`test_orchestration.py`**: Tests `check_for_new_shows` happy path, deduplication skip, no-shows skip, annual_film qBt handling, and all three `_save_shows_data` failure modes.
 - **`test_qbittorrent_rules.py`**: Tests both rule templates (including cleaned-title save paths, tags, and hyphen preservation), title cleaning (apostrophe gluing, ampersand/colon spacing), and load/save/backup operations.
 - **Manual test scripts** (`app/manual_integration_test.py`, `app/test_discord_sample.py`, `demo_restart.py`, `test_qbt_restart.py`): Use `if __name__ == "__main__"` pattern.
-- **mypy**: Configured in `pyproject.toml` targeting Python 3.10.
+- **mypy**: Configured in `pyproject.toml` targeting Python 3.10. Four pre-existing errors remain at HEAD in `app/scraper.py` (API `params` dict typing; `BeautifulSoup | None` assignment) and `app/main.py` (pending-rules tuple typing) — see `.agents/summary/review_notes.md`.
 - **Gap**: `close_qbittorrent` / `start_qbittorrent` subprocess methods, `create_missing_rules`, `analyze_shows`, and everything in `clean_rule_punctuation.py` have no pytest coverage.
 
 ## Detailed Documentation

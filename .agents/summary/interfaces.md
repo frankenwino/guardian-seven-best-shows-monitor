@@ -72,7 +72,7 @@ page-size=50
 }
 ```
 
-**Error handling:** per-tag try/except in `_fetch_articles_for_tag` — a failed tag logs an error and returns `[]`, other tags still proceed. A missing `GUARDIAN_API_KEY` also returns `[]`.
+**Error handling:** per-tag try/except in `_fetch_articles_for_tag` — a failed tag logs an error and returns `[]`, other tags still proceed. A missing `GUARDIAN_API_KEY` (no Config-provided key and no environment variable) also returns `[]`.
 
 ---
 
@@ -112,6 +112,7 @@ Writes require qBittorrent to be closed — it rewrites the file on exit and wou
 ```python
 get_series_articles() -> list[dict]
 # Returns: [{url, title, date, path, body_html, series_tag, series_type}, ...]
+# Uses self.api_key (Config-provided) or os.getenv("GUARDIAN_API_KEY"); [] if neither.
 
 parse_show_recommendations(article_url: str, body_html: str = '') -> list[dict]
 # Returns: [{title, description, platform, pick_of_the_week}, ...]
@@ -137,6 +138,14 @@ send_new_shows_alert(title, date, url, shows) -> bool
 send_annual_roundup_alert(title, date, url, shows, series_type) -> bool
 send_error_notification(message, context=None) -> bool
 send_test_message() -> bool
+```
+
+### `Config`
+```python
+guardian_api_key: Optional[str]          # loaded from .env (GUARDIAN_API_KEY)
+discord_webhook_url: Optional[str]       # loaded from .env (DISCORD_WEBHOOK_URL)
+is_guardian_api_configured() -> bool     # startup validation warns when False
+get_summary() -> dict                    # includes 'guardian_api_configured'
 ```
 
 ### `QBittorrentRulesManager`

@@ -115,6 +115,8 @@ New rules are added under `new_rules[title]` — the raw Guardian title is the r
 
 `get_series_articles` loops over `config.guardian_series_urls`, converts each to an API tag via `_series_url_to_tag`, classifies it via `_series_type_from_tag`, and calls `_fetch_articles_for_tag`. Results are merged into a single list.
 
+**API key resolution:** `GuardianScraper.__init__` accepts an optional `api_key`. `GuardianMonitor` passes `config.guardian_api_key`; when the parameter is omitted the scraper falls back to `os.getenv("GUARDIAN_API_KEY")`, so standalone and test construction without `Config` still resolves the key. `get_series_articles` returns `[]` with an error log when no key resolves.
+
 **series_type classification logic:**
 - `film/*` tag → `annual_film`
 - tag matches `\d{4}-in-tv` or `best-tv-of-\d{4}` → `annual_tv`
@@ -200,7 +202,7 @@ def get_config() -> 'Config':
 # module __getattr__ makes `from .config import config` work
 ```
 
-`series_urls` is comma-split from `config.ini` — multiple URLs are natively supported. `GUARDIAN_API_KEY` is loaded from `.env` by `app/scraper.py` directly via `os.getenv` — it is not part of the `Config` class and is not validated at startup. A missing key fails silently until the first API call.
+`series_urls` is comma-split from `config.ini` — multiple URLs are natively supported. `Config` owns both `.env` secrets: `_load_env_file` stores `discord_webhook_url` and `guardian_api_key`, and `_validate_config` warns at startup when either is missing. `is_guardian_api_configured()` mirrors `is_discord_configured()`, and `get_summary()`/`__str__` report `guardian_api_configured` alongside the Discord flag.
 
 ---
 

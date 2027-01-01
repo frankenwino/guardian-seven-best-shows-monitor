@@ -29,6 +29,7 @@ class GuardianScraper:
         user_agent: Optional[str] = None,
         retry_attempts: int = 3,
         retry_delay: int = 5,
+        api_key: Optional[str] = None,
     ):
         """
         Initialise the scraper.
@@ -41,6 +42,9 @@ class GuardianScraper:
             user_agent:  Override the default User-Agent header.
             retry_attempts: Number of times to retry a failed page fetch.
             retry_delay:    Seconds to wait between fetch retries.
+            api_key:     Guardian Content API key. In the application this comes from
+                         Config.guardian_api_key; when omitted, GUARDIAN_API_KEY is read
+                         from the environment so standalone/test use keeps working.
         """
         self.series_urls = series_urls or [
             f"{GUARDIAN_BASE_URL}/tv-and-radio/series/the-seven-best-shows-to-stream-this-week"
@@ -48,6 +52,7 @@ class GuardianScraper:
         self.timeout = timeout
         self.retry_attempts = retry_attempts
         self.retry_delay = retry_delay
+        self.api_key = api_key
         self.headers = {
             "User-Agent": user_agent or (
                 "Mozilla/5.0 (Macintosh; Intel Mac OS X 10_15_7) "
@@ -102,7 +107,7 @@ class GuardianScraper:
             List of article dicts with keys:
                 url, title, date, path, body_html, series_tag, series_type
         """
-        api_key = os.getenv("GUARDIAN_API_KEY")
+        api_key = self.api_key or os.getenv("GUARDIAN_API_KEY")
         if not api_key:
             logger.error("GUARDIAN_API_KEY not set — cannot fetch series articles")
             return []

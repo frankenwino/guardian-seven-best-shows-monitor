@@ -207,6 +207,30 @@ class TestGetSeriesArticles:
         assert results == []
 
 
+# ── API key resolution ────────────────────────────────────────────────────────
+
+class TestApiKeyResolution:
+    def test_explicit_api_key_used_over_environment(self):
+        scraper = GuardianScraper(api_key="explicit-key")
+        article = _guardian_api_article()
+        with patch("requests.get", return_value=_mock_api_response([article])) as mock_get:
+            with patch.dict("os.environ", {"GUARDIAN_API_KEY": "env-key"}):
+                results = scraper.get_series_articles()
+
+        assert len(results) == 1
+        assert mock_get.call_args.kwargs["params"]["api-key"] == "explicit-key"
+
+    def test_environment_key_used_when_no_explicit_key(self):
+        scraper = GuardianScraper()
+        article = _guardian_api_article()
+        with patch("requests.get", return_value=_mock_api_response([article])) as mock_get:
+            with patch.dict("os.environ", {"GUARDIAN_API_KEY": "env-key"}):
+                results = scraper.get_series_articles()
+
+        assert len(results) == 1
+        assert mock_get.call_args.kwargs["params"]["api-key"] == "env-key"
+
+
 # ── Date extraction ───────────────────────────────────────────────────────────
 
 class TestExtractDateFromUrl:

@@ -33,6 +33,7 @@ guardian-seven-best-shows-monitor/
 │   ├── test_scraper.py
 │   ├── test_discord_bot.py
 │   ├── test_main.py
+│   ├── test_config.py            # Config secret loading + startup validation warnings
 │   ├── test_storage.py
 │   ├── test_parsing.py          # Parsing tests with realistic Guardian HTML fixtures
 │   ├── test_orchestration.py    # check_for_new_shows + _save_shows_data tests

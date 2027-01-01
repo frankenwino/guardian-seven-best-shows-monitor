@@ -20,7 +20,7 @@ Python CLI tool that monitors Guardian show recommendation articles via the Guar
 **Key invariants:**
 - `processed_articles.json` makes the run idempotent — an article is never processed twice
 - Discord and qBittorrent are optional — missing config is logged, not fatal
-- `GUARDIAN_API_KEY` is loaded by `scraper.py` directly via `os.getenv` — not through `Config`
+- `GUARDIAN_API_KEY` is owned by `Config` (loaded with `.env`, warned about at startup, reported in the summary); `GuardianMonitor` hands it to `GuardianScraper(api_key=...)`, which keeps an `os.getenv` fallback for standalone/test use
 - The article `series_type` field (`weekly`|`annual_tv`|`annual_film`) drives all downstream routing
 - In qBittorrent rules, raw Guardian titles appear only as rule keys; every rule field uses `clean_title_for_search` output (apostrophes glued, other punctuation → space, hyphens preserved)
 
@@ -31,7 +31,7 @@ Python CLI tool that monitors Guardian show recommendation articles via the Guar
 ### [`codebase_info.md`](codebase_info.md)
 **Consult for:** project structure, tech stack, directory layout, Python version, config file split.
 
-Key facts: Python 3.14.4 (system Python at `/usr/bin/python3`; venv symlinks to it). mypy targets Python 3.10 as a minimum compatibility floor, not the runtime. Guardian Content API + discord-webhook + BeautifulSoup4. Two secrets in `.env`: `DISCORD_WEBHOOK_URL`, `GUARDIAN_API_KEY`. `.github/skills/guardian-monitor/` holds a repo-local agent skill pointing at AGENTS.md and this summary. Tracked `config.ini` sets `log_to_file = true` while `config.ini.example` ships `false`. `specs/` contains four completed design specs (A–D).
+Key facts: Python 3.14.4 (system Python at `/usr/bin/python3`; venv symlinks to it). mypy targets Python 3.10 as a minimum compatibility floor, not the runtime. Guardian Content API + discord-webhook + BeautifulSoup4. Two secrets in `.env`, both owned by `Config`: `DISCORD_WEBHOOK_URL` and `GUARDIAN_API_KEY` (validated with a startup warning, reported as `guardian_api_configured` in the summary). `.github/skills/guardian-monitor/` holds a repo-local agent skill pointing at AGENTS.md and this summary. Tracked `config.ini` sets `log_to_file = true` while `config.ini.example` ships `false`. `specs/` contains four completed design specs (A–D).
 
 ---
 
@@ -59,14 +59,14 @@ Key facts:
 ### [`interfaces.md`](interfaces.md)
 **Consult for:** CLI flags (entry point plus every standalone utility), Guardian API parameters, Discord embed field details, rules-file write discipline, internal function signatures.
 
-Key facts: Guardian API uses `show-fields=headline,trailText,body` and `page-size=50`. Discord weekly embed caps at 7 shows; annual embeds cap at 20; error and test embeds have their own colours/footers. `GUARDIAN_API_KEY` read by scraper, not Config. `clean_rule_punctuation.py` exposes `--apply` and `--auto-qbt` on top of the dry-run default. `assignedCategory` values must match keys in `~/.config/qBittorrent/categories.json`.
+Key facts: Guardian API uses `show-fields=headline,trailText,body` and `page-size=50`. Discord weekly embed caps at 7 shows; annual embeds cap at 20; error and test embeds have their own colours/footers. `GUARDIAN_API_KEY` is loaded and validated by `Config`; `GuardianScraper` receives it via its `api_key` parameter, falling back to `os.getenv` when constructed without Config (tests, standalone runs). `clean_rule_punctuation.py` exposes `--apply` and `--auto-qbt` on top of the dry-run default. `assignedCategory` values must match keys in `~/.config/qBittorrent/categories.json`.
 
 ---
 
 ### [`data_models.md`](data_models.md)
 **Consult for:** article dict shape, show dict shape, all three JSON file schemas, qBittorrent TV and film rule templates, config.ini and .env schemas.
 
-Key facts: `processed_articles.json` is a dict (not an array). `shows_history.json` is an array with no size limit. All JSON timestamps are ISO format. TV rules use `episodeFilter: "1x1-;"`, the `AlexTV` category, tags `[<clean title>]`, and three live TV feeds; film rules have no episode filter, use the `Films` category, tags `[Guardian Annual Film]`, and two film feeds (predb feeds were removed as deprecated). Path/tag/mustContain values all use the cleaned title — punctuation lives only in the rule key. `DISCORD_BOT_TOKEN` is in `.env.example` but is not read by any application code.
+Key facts: `processed_articles.json` is a dict (not an array). `shows_history.json` is an array with no size limit. All JSON timestamps are ISO format. TV rules use `episodeFilter: "1x1-;"`, the `AlexTV` category, tags `[<clean title>]`, and three live TV feeds; film rules have no episode filter, use the `Films` category, tags `[Guardian Annual Film]`, and two film feeds (predb feeds were removed as deprecated). Path/tag/mustContain values all use the cleaned title — punctuation lives only in the rule key. Both `.env` secrets are owned by `Config`; `GUARDIAN_API_KEY` is validated at startup and passed to the scraper as `api_key`. `DISCORD_BOT_TOKEN` is in `.env.example` but is not read by any application code.
 
 ---
 
@@ -87,4 +87,4 @@ Key facts: 4 runtime packages (requests 2.34.2, beautifulsoup4 4.14.3, discord-w
 ### [`review_notes.md`](review_notes.md)
 **Consult for:** known gaps, documentation corrections made across regenerations, improvement recommendations.
 
-Key items: `GUARDIAN_API_KEY` not in Config (silent failure); subprocess methods (`close_qbittorrent`/`start_qbittorrent`), `create_missing_rules`, `analyze_shows`, and all of `clean_rule_punctuation.py` lack pytest coverage; `annual_film` articles DO create qBittorrent rules (film template); BeautifulSoup 4.14 requires `class_=` lambdas to return `bool`; `DISCORD_BOT_TOKEN` in `.env.example` is unused; rule categories are assumed to already exist in `categories.json`.
+Key items: subprocess methods (`close_qbittorrent`/`start_qbittorrent`), `create_missing_rules`, `analyze_shows`, and all of `clean_rule_punctuation.py` lack pytest coverage; four pre-existing mypy errors linger in `app/scraper.py` and `app/main.py`; `annual_film` articles DO create qBittorrent rules (film template); BeautifulSoup 4.14 requires `class_=` lambdas to return `bool`; `DISCORD_BOT_TOKEN` in `.env.example` is unused; rule categories are assumed to already exist in `categories.json`.

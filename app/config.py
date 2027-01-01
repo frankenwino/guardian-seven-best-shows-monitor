@@ -46,6 +46,7 @@ class Config:
         
         # Load secrets from environment
         self.discord_webhook_url = os.getenv('DISCORD_WEBHOOK_URL')
+        self.guardian_api_key = os.getenv('GUARDIAN_API_KEY')
     
     def _load_config_file(self, config_path: Optional[str] = None):
         """Load configuration from INI file."""
@@ -94,6 +95,8 @@ class Config:
         # Check required settings
         if not self.discord_webhook_url:
             logging.warning("DISCORD_WEBHOOK_URL not configured - Discord notifications will be disabled")
+        if not self.guardian_api_key:
+            logging.warning("GUARDIAN_API_KEY not configured - Guardian article fetching will return no results")
         
         # Validate numeric values
         if self.request_timeout < 1:
@@ -220,6 +223,15 @@ class Config:
         """
         return bool(self.discord_webhook_url)
     
+    def is_guardian_api_configured(self) -> bool:
+        """
+        Check if the Guardian Content API is properly configured.
+        
+        Returns:
+            True if a Guardian API key is available
+        """
+        return bool(self.guardian_api_key)
+    
     def get_summary(self) -> dict:
         """
         Get configuration summary for logging/debugging.
@@ -229,6 +241,7 @@ class Config:
         """
         return {
             'discord_configured': self.is_discord_configured(),
+            'guardian_api_configured': self.is_guardian_api_configured(),
             'guardian_series_urls': self.guardian_series_urls,
             'send_error_notifications': self.send_error_notifications,
             'data_directory': str(self.get_data_directory_path()),
@@ -248,6 +261,7 @@ class Config:
         lines.append(f'    configured: {summary["discord_configured"]}')
         
         lines.append('  Guardian:')
+        lines.append(f'    api_configured: {summary["guardian_api_configured"]}')
         for url in summary["guardian_series_urls"]:
             lines.append(f'    series_url: {url}')
         
@@ -311,6 +325,11 @@ def main():
             print("✅ Discord webhook is configured")
         else:
             print("⚠️  Discord webhook not configured - notifications will be disabled")
+        
+        if cfg.is_guardian_api_configured():
+            print("✅ Guardian API key is configured")
+        else:
+            print("⚠️  Guardian API key not configured - article fetching will return no results")
             
         print("✅ Configuration loaded successfully from config.ini and .env")
         
