@@ -22,7 +22,7 @@ Returned by `parse_show_recommendations`, stored in `shows_history.json`:
 
 ```python
 {
-    "title": str,              # Show or film title
+    "title": str,              # Show or film title — raw Guardian text (kept verbatim)
     "description": str,        # Up to 500 chars from article
     "platform": str,           # e.g. "Netflix", "Platform not specified"
     "pick_of_the_week": bool,  # True if Guardian marked it as pick
@@ -94,16 +94,17 @@ A single JSON object, overwritten on each update:
 
 Each entry in `~/.config/qBittorrent/rss/download_rules.json` is keyed by the show/film title.
 
+**Punctuation containment policy:** the rule's main key keeps the raw Guardian title verbatim (`"Dad’s House"`, `"Dexter: Resurrection"`). Every field inside the rule uses the cleaned title from `clean_title_for_search` — apostrophes deleted so possessives glue (`Dads House`), other punctuation replaced by a space (`Dexter Resurrection`), hyphens preserved (`X-Men`). This applies to `mustContain`, `savePath`, `torrentParams.save_path`, and tags.
+
 ### TV Show Rule (`create_rule_template`)
 
 ```json
 {
-  "ShowTitle": {
+  "<Raw Show Title>": {
     "addPaused": null,
     "affectedFeeds": [
       "https://eztv.re/ezrss.xml",
       "https://myrss.org/eztv",
-      "https://predb.me/?cats=tv-hd&rss=1",
       "https://www.torrentfunk.com/television/rss.xml"
     ],
     "assignedCategory": "AlexTV",
@@ -115,7 +116,7 @@ Each entry in `~/.config/qBittorrent/rss/download_rules.json` is keyed by the sh
     "mustNotContain": ".exe|.zip|2160|4K|8K",
     "previouslyMatchedEpisodes": [],
     "priority": 0,
-    "savePath": "/home/andy/Torrents/Complete/AlexTV/<ShowTitle>",
+    "savePath": "/home/andy/Torrents/Complete/AlexTV/<clean title>",
     "smartFilter": false,
     "torrentContentLayout": null,
     "torrentParams": {
@@ -125,14 +126,14 @@ Each entry in `~/.config/qBittorrent/rss/download_rules.json` is keyed by the sh
       "inactive_seeding_time_limit": 0,
       "operating_mode": "AutoManaged",
       "ratio_limit": 0,
-      "save_path": "/home/andy/Torrents/Complete/AlexTV/<ShowTitle>",
+      "save_path": "/home/andy/Torrents/Complete/AlexTV/<clean title>",
       "seeding_time_limit": 0,
       "share_limit_action": "Default",
       "skip_checking": false,
       "ssl_certificate": "",
       "ssl_dh_params": "",
       "ssl_private_key": "",
-      "tags": ["<ShowTitle>"],
+      "tags": ["<clean title>"],
       "upload_limit": -1,
       "use_auto_tmm": false
     },
@@ -145,10 +146,9 @@ Each entry in `~/.config/qBittorrent/rss/download_rules.json` is keyed by the sh
 
 ```json
 {
-  "FilmTitle": {
+  "<Raw Film Title>": {
     "addPaused": null,
     "affectedFeeds": [
-      "https://predb.me/?cats=movies-hd&rss=1",
       "https://www.torrentfunk.com/movies/rss.xml",
       "https://yts.pw/rss/0/all/all/0/all"
     ],
@@ -161,13 +161,13 @@ Each entry in `~/.config/qBittorrent/rss/download_rules.json` is keyed by the sh
     "mustNotContain": ".exe|.zip|2160|4K|8K",
     "previouslyMatchedEpisodes": [],
     "priority": 0,
-    "savePath": "/home/andy/Torrents/Complete/Films/<FilmTitle>",
+    "savePath": "/home/andy/Torrents/Complete/Films/<clean title>",
     "smartFilter": false,
     "torrentContentLayout": null,
     "torrentParams": {
       "category": "Films",
       "tags": ["Guardian Annual Film"],
-      "save_path": "/home/andy/Torrents/Complete/Films/<FilmTitle>",
+      "save_path": "/home/andy/Torrents/Complete/Films/<clean title>",
       "use_auto_tmm": false,
       "..."
     },
@@ -181,8 +181,10 @@ Each entry in `~/.config/qBittorrent/rss/download_rules.json` is keyed by the sh
 |---|---|---|
 | `assignedCategory` | `AlexTV` | `Films` |
 | `episodeFilter` | `"1x1-;"` | `""` |
-| `affectedFeeds` | EZTV / torrentfunk TV | predb movies / torrentfunk movies / YTS |
-| `tags` | `["<ShowTitle>"]` | `["Guardian Annual Film"]` (or custom tag) |
+| `affectedFeeds` | EZTV / myrss EZTV mirror / torrentfunk television | torrentfunk movies / YTS |
+| `tags` | `["<clean title>"]` | `["Guardian Annual Film"]` (or custom tag) |
+
+> Both feed lists previously included predb.me feeds; those were removed as deprecated and the templates now carry only live feeds. The categories `AlexTV` and `Films` must exist in `~/.config/qBittorrent/categories.json` — the templates reference them but do not create them.
 
 ---
 
@@ -210,6 +212,8 @@ log_level = INFO|DEBUG|WARNING|ERROR|CRITICAL
 log_to_file = false|true
 log_file = logs/guardian_monitor.log
 ```
+
+> The tracked `config.ini` currently sets `log_to_file = true`; `config.ini.example` ships with `false`. Commented-out placeholder URLs for the next year's annual series are kept in `config.ini` — uncomment them when The Guardian publishes those series.
 
 ## .env Schema
 

@@ -22,14 +22,18 @@ python app/qbittorrent_rules.py status                     # qBittorrent process
 python app/qbittorrent_rules.py backups                    # show backup snapshot status
 python app/qbittorrent_rules.py cleanup                    # remove old backup snapshots
 
-python -m app.storage_utils stats           # storage statistics
-python -m app.storage_utils history         # recent show history
-python -m app.storage_utils search <query>  # search shows
-python -m app.storage_utils platform <name> # filter by streaming platform
-python -m app.storage_utils duplicates      # remove duplicate history entries
-python -m app.storage_utils cleanup         # remove old data (prompts for confirmation)
+python clean_rule_punctuation.py            # audit rules for punctuation leaks (dry run)
+python clean_rule_punctuation.py --apply    # backup + write the planned fixes
+python clean_rule_punctuation.py --apply --auto-qbt  # also close/restart qBittorrent around the write
+
+python -m app.storage_utils stats            # storage statistics
+python -m app.storage_utils history           # recent show history (--limit N)
+python -m app.storage_utils search <query>   # search shows
+python -m app.storage_utils platform <name>  # filter by streaming platform
+python -m app.storage_utils duplicates       # remove duplicate history entries
+python -m app.storage_utils cleanup          # remove old data (prompts for confirmation)
 python -m app.storage_utils cleanup-articles # clean up old processed articles
-python -m app.storage_utils reset           # delete all stored data
+python -m app.storage_utils reset            # delete all stored data
 
 python -m app.log_manager status    # log file status
 python -m app.log_manager cleanup   # remove old log files
@@ -68,7 +72,7 @@ page-size=50
 }
 ```
 
-**Error handling:** per-tag try/except in `_fetch_articles_for_tag` — a failed tag logs an error and returns `[]`, other tags still proceed.
+**Error handling:** per-tag try/except in `_fetch_articles_for_tag` — a failed tag logs an error and returns `[]`, other tags still proceed. A missing `GUARDIAN_API_KEY` also returns `[]`.
 
 ---
 
@@ -81,14 +85,24 @@ page-size=50
 - Colour: `0x052962` (Guardian blue)
 - Fields: Published, Source, Read Full Article + up to 7 show fields
 - Show fields include ⭐ prefix for `pick_of_the_week`
-- Footer: "Guardian Seven Best Shows Monitor"
+- Footer: "Guardian Seven Best Shows Monitor" with Guardian favicon icon
 
 **Annual embed (`send_annual_roundup_alert`):**
 - Title: "📺 Guardian Best TV of the Year" or "🎬 Guardian Best Films of the Year"
 - Colour: `0x005689` (annual TV) or `0x8B0000` (annual film)
 - Fields: Published, Source, Read Full Article + up to 20 show fields
 - No `pick_of_the_week` indicator
-- Footer: "Guardian Annual Roundup Monitor"
+- Footer: "Guardian Annual Roundup Monitor" with Guardian favicon icon
+
+**Auxiliary embeds:** errors use red `0xff0000` (footer "Guardian Seven Best Shows Monitor - Error Alert"); the test message uses green `0x00ff00` (footer "Guardian Seven Best Shows Monitor - Test").
+
+---
+
+## qBittorrent Rules File (Local, Read/Write)
+
+**Path:** `~/.config/qBittorrent/rss/download_rules.json` — top-level keys are rule names; the monitor adds one key per show/film title. `assignedCategory` values must match keys in `~/.config/qBittorrent/categories.json` (case-sensitive). See `data_models.md` for the template shapes.
+
+Writes require qBittorrent to be closed — it rewrites the file on exit and would drop an in-place edit. All write paths (`_manage_qbittorrent_rules`, `create_missing_rules --apply`, `clean_rule_punctuation.py --apply`) follow close → backup snapshot → write → restart.
 
 ---
 
@@ -130,11 +144,18 @@ send_test_message() -> bool
 load_rules() -> dict                                   # loads download_rules.json
 save_rules(rules: dict) -> None                        # writes directly (caller manages close/restart)
 check_existing_rules(title, rules) -> list             # case-insensitive exact match
-create_rule_template(title, platform) -> dict          # TV episode rule
-create_film_rule_template(title, tag) -> dict          # film download rule
-clean_title_for_search(title) -> str                   # strips punctuation
+create_rule_template(title, platform) -> dict          # TV episode rule (cleaned-title fields)
+create_film_rule_template(title, tag) -> dict          # film download rule (cleaned-title fields)
+clean_title_for_search(title) -> str                   # apostrophes glued, punctuation → space, hyphens kept
 backup_rules() -> Path                                 # returns snapshot directory path
 is_qbittorrent_running() -> bool
 close_qbittorrent() -> bool
 start_qbittorrent() -> bool
+```
+
+### `clean_rule_punctuation.py`
+```python
+clean_path_suffix(value, key, clean) -> str   # swap trailing raw-title path segment for cleaned title
+fix_rule(key, rule, manager) -> list         # mutate rule dict, return planned (field, old, new) fixes
+main() -> int                                # argparse: --apply, --auto-qbt; dry run by default
 ```

@@ -14,6 +14,9 @@
 ```
 guardian-seven-best-shows-monitor/
 ├── guardian_monitor.py          # CLI entry point
+├── clean_rule_punctuation.py    # One-off qBittorrent rule-field cleanup CLI (dry-run default)
+├── demo_restart.py              # Manual qBittorrent restart demo
+├── test_qbt_restart.py          # Manual qBittorrent restart test
 ├── app/                         # Python package
 │   ├── main.py                  # GuardianMonitor orchestrator
 │   ├── config.py                # Config singleton (config.ini + .env)
@@ -33,20 +36,22 @@ guardian-seven-best-shows-monitor/
 │   ├── test_storage.py
 │   ├── test_parsing.py          # Parsing tests with realistic Guardian HTML fixtures
 │   ├── test_orchestration.py    # check_for_new_shows + _save_shows_data tests
-│   ├── test_qbittorrent_rules.py # Rule template, title cleaning, load/save/backup
+│   ├── test_qbittorrent_rules.py # Rule templates, title cleaning, load/save/backup
 │   ├── test_integration.py      # Network integration tests (marked 'integration')
 │   └── fixtures/
 │       ├── sample_article.html
 │       └── guardian_article_realistic.html
-├── demo_restart.py              # Manual qBittorrent restart demo
-├── test_qbt_restart.py          # Manual qBittorrent restart test
+├── .github/skills/guardian-monitor/ # Repo-local agent skill (SKILL.md) pointing agents at AGENTS.md and this summary
 ├── config.ini                   # App settings (tracked in git)
 ├── config.ini.example           # Template
 ├── .env / .env.example          # Secrets
 ├── pyproject.toml               # pytest + mypy config
 ├── requirements.txt             # Dependencies
+├── download_rules.json          # Sample/reference qBittorrent RSS rules file
 ├── data/                        # JSON persistence (gitignored)
-├── logs/                        # Timestamped logs (gitignored)
+├── logs/                        # Timestamped logs (gitignored; only written when log_to_file=true)
+├── cron-setup.md, cron-example.txt # Scheduling docs and sample crontab
+├── DISCORD_SETUP.md             # Discord webhook setup guide
 └── specs/                       # Completed feature specifications (A–D)
     ├── A_pytest_configuration.md
     ├── B_json_validation.md
@@ -74,3 +79,12 @@ guardian-seven-best-shows-monitor/
 | Guardian Content API | Fetch article listings + body HTML | `GUARDIAN_API_KEY` in `.env` |
 | Discord Webhook | Send notifications | `DISCORD_WEBHOOK_URL` in `.env` |
 | qBittorrent (local) | Create RSS download rules | No key — local process management |
+
+## Config File Split
+
+| File | Contains | Tracked in Git |
+|---|---|---|
+| `config.ini` | Series URLs, timeouts, HTTP settings, logging, data path | Yes |
+| `.env` | `DISCORD_WEBHOOK_URL`, `GUARDIAN_API_KEY` | No (`.env.example` tracked) |
+
+Note: the repo's `config.ini` currently sets `log_to_file = true`, while `config.ini.example` ships with `false`. Runs therefore write timestamped files under `logs/` (capped at the 100 most recent).

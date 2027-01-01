@@ -4,7 +4,7 @@
 
 ```mermaid
 flowchart TD
-    A[cron fires\nFriday 08:30] --> B[python guardian_monitor.py]
+    A[cron fires\nFriday 08:30 / 10:00] --> B[python guardian_monitor.py]
     B --> C[GuardianMonitor.__init__\nload config, init components]
     C --> D[get_series_articles\nGuardian Content API]
     D --> E{any articles?}
@@ -37,7 +37,7 @@ flowchart TD
     E -- No --> G{bold/strong numbered?}
     G -- Yes --> H[_parse_show_from_element]
     G -- No --> I[_parse_shows_from_body\nraw text scan]
-    D & F & H & I --> J[list of show dicts]
+    D & F & H & I --> J[list of show dicts\nraw titles preserved]
 ```
 
 ## 3. qBittorrent Rules Update
@@ -52,6 +52,7 @@ sequenceDiagram
     M->>Q: _manage_qbittorrent_rules(shows, series_type)
     Q->>F: load_rules()
     Q->>Q: check_existing_rules() per show
+    Q->>Q: create_rule_template / create_film_rule_template\n(raw title as key, cleaned title in fields)
     Q->>P: close_qbittorrent() if running
     Q->>F: backup_rules() → snapshot dir in backups/
     Q->>F: save_rules(new_rules)
@@ -59,7 +60,30 @@ sequenceDiagram
     Note over Q: On exception: attempt restart before re-raising
 ```
 
-## 4. Adding a New Year's Series
+## 4. Rule Field Cleanup (`clean_rule_punctuation.py`)
+
+```mermaid
+flowchart TD
+    A[python clean_rule_punctuation.py] --> B[load_rules]
+    B --> C[for each rule:\nclean_title_for_search key]
+    C --> D{fields differ from cleaned form?}
+    D -- Yes --> E[collect planned fixes:\nsavePath / save_path / tags / legacy mustContain]
+    D -- No --> F[skip rule]
+    E --> G{--apply?}
+    G -- No --> H[print planned fixes\ndry run ends]
+    G -- Yes --> I{qBittorrent running?}
+    I -- Yes, no --auto-qbt --> J[abort with warning]
+    I -- Yes, --auto-qbt --> K[close_qbittorrent]
+    I -- No --> L[backup_rules snapshot]
+    K --> L
+    L --> M[save_rules cleaned file]
+    M --> N{was running?}
+    N -- Yes --> O[start_qbittorrent]
+```
+
+Guards worth knowing: path fixes only replace a trailing segment equal to the rule key (category bases set by hand survive); `mustContain` is rewritten only when it exactly equals `<key> 1080` or `<key> 1080 265` (hand-crafted pipe/regex values survive).
+
+## 5. Adding a New Year's Series
 
 When The Guardian publishes a new annual series (e.g. `2026-in-tv`):
 
@@ -70,7 +94,7 @@ When The Guardian publishes a new annual series (e.g. `2026-in-tv`):
 2. The next Friday cron run will pick it up automatically — no code changes needed.
 3. `series_type` is derived from the tag pattern, so routing to the correct Discord embed and qBittorrent template is automatic.
 
-## 5. Manual Runs
+## 6. Manual Runs
 
 ```bash
 cd /home/andy/Repos/guardian-seven-best-shows-monitor
@@ -93,9 +117,15 @@ python app/qbittorrent_rules.py create
 
 # Actually create the rules (auto-manages qBittorrent)
 python app/qbittorrent_rules.py create --apply --auto-qbt
+
+# Audit existing rules for punctuation leaks (prints planned fixes only)
+python clean_rule_punctuation.py
+
+# Apply the fixes, auto-managing the qBittorrent process
+python clean_rule_punctuation.py --apply --auto-qbt
 ```
 
-## 6. Storage Maintenance
+## 7. Storage Maintenance
 
 ```bash
 # View storage statistics
@@ -116,3 +146,12 @@ python -m app.storage_utils duplicates
 # Reset all data (destructive — prompts for confirmation)
 python -m app.storage_utils reset
 ```
+
+## 8. Log Maintenance
+
+```bash
+python -m app.log_manager status   # list log files
+python -m app.log_manager cleanup  # remove old log files
+```
+
+File logging is off in `config.ini.example` but currently enabled in the tracked `config.ini`; when enabled, each run writes a timestamped file under `logs/` and the run itself prunes to the 100 most recent.

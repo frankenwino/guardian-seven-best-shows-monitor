@@ -126,6 +126,8 @@ python app/qbittorrent_rules.py cleanup
 
 Rules are created enabled and ready to download. qBittorrent must be closed to write its config — the tool handles this automatically with `--auto-qbt`, including backup and rollback on failure. Each backup is a timestamped snapshot directory containing gzip-compressed copies of `download_rules.json`, `feeds.json`, and `categories.json`.
 
+Each rule is keyed by the raw Guardian title, while its save path, tags, and `mustContain` value use a punctuation-free cleaned form of the title (apostrophes removed so `Dad’s House` becomes `Dads House`, other punctuation replaced by spaces, hyphens preserved).
+
 ## Data Storage
 
 | File | Purpose | Retention |
@@ -170,6 +172,20 @@ python -m app.log_manager cleanup  # Remove old logs
 **Permission denied running guardian_monitor.py**
 - Use `python guardian_monitor.py` rather than `./guardian_monitor.py`, or `chmod +x guardian_monitor.py`
 
+## Rule Cleanup
+
+Legacy rules created before the title-cleaning fix may carry punctuation (curly apostrophes, colons, ampersands) in their save paths, tags, or `mustContain` values. Raw titles should only ever appear as a rule's main key. Audit and fix them with:
+
+```bash
+# Dry run — prints every planned field change, writes nothing
+python clean_rule_punctuation.py
+
+# Apply the fixes, closing and restarting qBittorrent around the write
+python clean_rule_punctuation.py --apply --auto-qbt
+```
+
+The script only replaces path segments that exactly match the rule key (so hand-set category folders like `AndyTV` survive), only rewrites tags equal to the rule key, and only rewrites `mustContain` values that exactly match the legacy `<key> 1080` / `<key> 1080 265` forms — hand-crafted pipe variants and regex rules are left untouched. Run it from the repository root.
+
 ## Demo & Test Scripts
 
 These perform real actions (close/start qBittorrent, send Discord messages). Use for manual verification only — not automated tests.
@@ -196,6 +212,7 @@ guardian-seven-best-shows-monitor/
 ├── logs/                   # Log files (gitignored)
 ├── specs/                  # Completed feature specifications
 ├── guardian_monitor.py     # CLI entry point
+├── clean_rule_punctuation.py # One-off qBittorrent rule cleanup CLI
 ├── config.ini              # App configuration
 ├── .env                    # Secrets (gitignored)
 ├── .env.example            # Secrets template

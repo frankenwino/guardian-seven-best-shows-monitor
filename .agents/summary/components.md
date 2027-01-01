@@ -105,6 +105,8 @@ else:  # weekly
     shows_needing_rules.append((show, 'tv', None))
 ```
 
+New rules are added under `new_rules[title]` — the raw Guardian title is the rule's main key, and only there. All field values inside the rule come from the templates' cleaned title.
+
 **`_save_shows_data` short-circuits:** if any of `save_shows_data`, `add_processed_article`, or `update_last_checked_article` returns `False`, the method returns `False` immediately — subsequent calls and Discord notification are skipped for that article.
 
 ---
@@ -124,7 +126,7 @@ else:  # weekly
 3. Bold/strong numbered elements (`_parse_show_from_element`)
 4. Raw text line scan (`_parse_shows_from_body`)
 
-Each parsed show dict: `{title, description, platform, pick_of_the_week}`.
+Each parsed show dict: `{title, description, platform, pick_of_the_week}`. The parsed `title` is raw Guardian text, including curly apostrophes and colons — it is intentionally preserved for the qBittorrent rule key.
 
 **BeautifulSoup 4.14 constraint:** `class_=` callable arguments passed to `.find()` must return `bool`, not `bool | None`. Use `bool(x and ...)` pattern. Violating this causes a mypy error.
 
@@ -150,7 +152,7 @@ Uses `discord-webhook` library. Two notification paths:
 | `send_new_shows_alert` | `weekly` articles | `0x052962` Guardian blue | 7 |
 | `send_annual_roundup_alert` | `annual_tv` / `annual_film` | `0x005689` dark blue / `0x8B0000` dark red | 20 |
 
-`send_annual_roundup_alert` omits the `pick_of_the_week` indicator and uses footer "Guardian Annual Roundup Monitor".
+Additional embeds: `send_error_notification` (red `0xff0000`, footer "… Error Alert") and `send_test_message` (green `0x00ff00`, footer "… Test"). Show and roundup embeds set a Guardian favicon icon URL on the footer. `send_annual_roundup_alert` omits the `pick_of_the_week` indicator and uses footer "Guardian Annual Roundup Monitor".
 
 `GuardianDiscordBot.__init__` calls `load_dotenv` itself — it re-reads `.env` independently of `Config`. This is harmless but means Discord can be instantiated without the full `Config` being loaded.
 
@@ -158,17 +160,23 @@ Uses `discord-webhook` library. Two notification paths:
 
 ## `app/qbittorrent_rules.py` — qBittorrent Rule Manager
 
-Manages `~/.config/qBittorrent/rss/download_rules.json`. Because qBittorrent holds an exclusive lock on this file, the workflow is:
+Manages `~/.config/qBittorrent/rss/download_rules.json`. Because qBittorrent rewrites this file on exit, the workflow is:
 
 ```
 is_running? → close → backup snapshot → write rules → restart
 ```
 
-**Two rule templates:**
-- `create_rule_template(title, platform)` — TV shows: assigns `AlexTV` category, uses `episodeFilter: "1x1-;"`, RSS feeds from EZTV/torrentfunk
-- `create_film_rule_template(title, tag)` — Films: assigns `Films` category, no episode filter, uses movie-focused RSS feeds (predb, torrentfunk movies, YTS)
+**Title cleaning (`clean_title_for_search`)** — the single source of the punctuation containment policy:
+- Apostrophes (straight `'`, curly `’`, backtick) are deleted so possessives stay glued: `Dad’s House` → `Dads House`. Scene naming drops apostrophes, so the glued token is the form that matches feed titles.
+- All other punctuation becomes a space (`Billy & Molly: …` → `Billy Molly …`), so nothing is glued across a removed separator.
+- Hyphens are preserved (`X-Men` stays `X-Men`) — they appear verbatim in release names and folder names.
+- Whitespace runs collapse; result is stripped.
 
-Both templates set `mustContain: "<clean title> 1080 265"` and `mustNotContain: ".exe|.zip|2160|4K|8K"`. `save_path` is set to `~/Torrents/Complete/<Category>/<Title>`.
+**Two rule templates** (both use the cleaned title for `mustContain`, `savePath`, `torrentParams.save_path`, and tags):
+- `create_rule_template(title, platform)` — TV shows: `AlexTV` category, `episodeFilter: "1x1-;"`, `tags: ["<clean title>"]`, TV feeds (EZTV, myrss EZTV mirror, torrentfunk television)
+- `create_film_rule_template(title, tag)` — Films: `Films` category, empty episode filter, `tags: [tag]` (default `Guardian Annual Film`), film feeds (torrentfunk movies, YTS)
+
+Both set `mustContain: "<clean title> 1080 265"` and `mustNotContain: ".exe|.zip|2160|4K|8K"`; `save_path` is `~/Torrents/Complete/<Category>/<clean title>`.
 
 Backup snapshots are gzip-compressed directories containing `download_rules.json.gz`, `feeds.json.gz`, and `categories.json.gz`. Stored in `~/.config/qBittorrent/rss/backups/`. Auto-cleaned to keep 10 most recent snapshots. `backup_rules()` returns the snapshot `Path`.
 
@@ -196,10 +204,24 @@ def get_config() -> 'Config':
 
 ---
 
+## `clean_rule_punctuation.py` — Rule Field Cleanup (root script)
+
+One-off maintenance CLI that retro-applies the punctuation containment policy to rules written by older template versions. Default is dry run: it prints every planned field change and writes nothing. Behaviour:
+
+- Fixes `savePath` / `torrentParams.save_path` only when the final path segment equals the rule key — hand-set category bases (`AndyTV`, `Masterchef AU`, `TV`) are preserved.
+- Rewrites `torrentParams.tags` entries equal to the rule key to the cleaned title.
+- Rewrites `mustContain` only when it exactly equals `<key> 1080` or `<key> 1080 265` — hand-crafted pipe variants and regex values are left untouched.
+- `--apply` takes a backup snapshot first; `--auto-qbt` closes qBittorrent before the write and restarts it after. Without `--auto-qbt`, an apply attempt while qBittorrent runs aborts rather than risking a lost write.
+
+Imports `QBittorrentRulesManager` from the `app` package, so it must be run from the repository root.
+
+---
+
 ## Standalone Utilities
 
 | Module | Purpose | How to run |
 |---|---|---|
+| `clean_rule_punctuation.py` | One-off rule-field punctuation cleanup (dry-run default) | `python clean_rule_punctuation.py [--apply] [--auto-qbt]` |
 | `app/storage_utils.py` | Stats, search, history, cleanup via CLI | `python -m app.storage_utils <subcommand>` |
 | `app/log_manager.py` | Log rotation and status | `python -m app.log_manager <subcommand>` |
 | `app/qbittorrent_rules.py` | Standalone rules management | `python app/qbittorrent_rules.py <command>` |

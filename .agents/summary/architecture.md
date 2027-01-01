@@ -29,6 +29,11 @@ graph TB
         RULES[~/.config/qBittorrent/rss/download_rules.json]
     end
 
+    subgraph "Maintenance (manual, not in cron flow)"
+        CLN[clean_rule_punctuation.py]
+        UTIL[app/storage_utils.py, app/log_manager.py]
+    end
+
     CRON --> CLI --> M
     CFG --> M
     M --> S --> GAPI
@@ -36,6 +41,8 @@ graph TB
     M --> D --> DISCORD
     M --> Q --> QBT
     Q --> RULES
+    CLN --> RULES
+    CLN --> QBT
 ```
 
 ## Core Execution Flow
@@ -80,7 +87,7 @@ flowchart TD
     style G fill:#ffe8cc
 ```
 
-> **Note:** `annual_film` articles do reach `_manage_qbittorrent_rules` and create film rules via `create_film_rule_template`. The earlier documentation saying film articles skip qBittorrent entirely was incorrect. The film rule template uses a different set of RSS feeds and no episode filter — see `data_models.md`.
+> **Note:** `annual_film` articles do reach `_manage_qbittorrent_rules` and create film rules via `create_film_rule_template`. The film rule template uses a different set of RSS feeds and no episode filter — see `data_models.md`.
 
 ## Design Principles
 
@@ -90,3 +97,4 @@ flowchart TD
 - **Config singleton:** `from .config import config` loads once at import time. All modules share the same instance.
 - **API-first scraping:** Article discovery uses the Guardian Content API (reliable, structured). Article body parsing uses BeautifulSoup on the HTML returned by the API's `show-fields=body` parameter — no separate HTTP request to the article page.
 - **Storage safety:** All JSON reads/writes go through `_safe_load_json` / `_safe_write_json` with corruption recovery and `.bak` backup-on-write.
+- **Punctuation containment in qBittorrent rules:** raw Guardian titles (curly apostrophes, colons, ampersands) live only as a rule's main key in `download_rules.json`. `clean_title_for_search` derives a punctuation-free form used for `mustContain`, `savePath`, `torrentParams.save_path`, and tags, preserving hyphens. Maintenance script `clean_rule_punctuation.py` retro-applies this policy to pre-existing rules.
