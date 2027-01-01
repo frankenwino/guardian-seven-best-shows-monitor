@@ -34,12 +34,12 @@ The token is listed but no code reads it. The integration uses only `DISCORD_WEB
 **4. Rule categories are assumed, not created**
 Templates reference the `AlexTV` and `Films` categories and assume they already exist in `~/.config/qBittorrent/categories.json`. If a category is missing, qBittorrent resolves rules against whatever exists at load time — the monitor never creates or repairs categories.
 
-**5. Four pre-existing mypy errors in `app/scraper.py` and `app/main.py`**
-`app/scraper.py`: the Guardian API `params` dict is typed `dict[str, object]` (mixed str/int values trip the `requests.get` stub), and `parse_show_recommendations` assigns `BeautifulSoup | None` to a `BeautifulSoup`-typed variable. `app/main.py`: `_manage_qbittorrent_rules` appends `(show, rule_type, None)` tuples to a list inferred as `tuple[dict, str, str]`. All four exist at HEAD; fixing them means annotating the params dict as `dict[str, str]` (values are already stringified), introducing a separate `Optional[BeautifulSoup]` variable, and annotating the pending-rules list as `List[Tuple[Dict[str, str], str, Optional[str]]]`.
-
 ---
 
 ## Resolved Gaps
+
+**Four pre-existing mypy errors in `app/scraper.py` and `app/main.py` (fixed)**
+`app/scraper.py`: the `page-size` value in the Guardian API `params` dict was an `int` (`50`), making the dict `dict[str, object]` and failing the `requests.get` stub — fixed by stringifying it (`"50"`). `parse_show_recommendations` assigned `BeautifulSoup | None` (the return type of `fetch_page`) to a `BeautifulSoup`-typed variable — fixed by adding an explicit `soup: Optional[BeautifulSoup]` annotation before the assignment. `app/main.py`: `shows_needing_rules` was inferred as `list[tuple[dict[str, str], str, str]]` because the first append saw a `str` tag, so later appends with `None` failed — fixed by annotating the list as `List[Tuple[Dict[str, Any], str, Optional[str]]]` and importing `Tuple` from `typing`.
 
 **`app/discord_bot.py` loads `.env` redundantly (fixed)**
 `GuardianDiscordBot.__init__` called `load_dotenv` itself, duplicating what `app/config.py` already does. Fixed: removed the `load_dotenv` import, the `env_path` parameter, and the entire env-loading block. `__init__` now reads `DISCORD_WEBHOOK_URL` directly from the environment, which `Config` has already populated. The test fixtures in `tests/test_discord_bot.py` were updated to drop their now-stale `patch("app.discord_bot.load_dotenv")` wrappers; `call` was also removed from the mock import as it was unused.
@@ -61,4 +61,3 @@ Templates reference the `AlexTV` and `Films` categories and assume they already 
 1. Add pytest coverage for `close_qbittorrent` / `start_qbittorrent` (mocked `subprocess`) and for `clean_rule_punctuation.fix_rule` with rules containing apostrophes, colons, hyphens, and hand-crafted `mustContain` variants.
 2. Remove `DISCORD_BOT_TOKEN` from `.env.example` or comment it as unused, to avoid confusion.
 3. Consider having `create_missing_rules` and `_manage_qbittorrent_rules` verify their target categories exist in `categories.json` before writing rules.
-4. Clear the four pre-existing mypy errors listed under Completeness Gaps item 5.

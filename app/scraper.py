@@ -144,7 +144,7 @@ class GuardianScraper:
                     "api-key": api_key,
                     "show-fields": "headline,trailText,body",
                     "order-by": "newest",
-                    "page-size": 50,
+                    "page-size": "50",
                 },
                 timeout=self.timeout,
             )
@@ -218,6 +218,7 @@ class GuardianScraper:
         Returns:
             List of show dicts with keys: title, description, platform, pick_of_the_week.
         """
+        soup: Optional[BeautifulSoup]
         if body_html:
             soup = BeautifulSoup(body_html, "html.parser")
         else:

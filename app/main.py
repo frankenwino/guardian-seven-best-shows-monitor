@@ -10,7 +10,7 @@ import time
 import argparse
 import logging
 from datetime import datetime
-from typing import Optional, List, Dict, Any
+from typing import Optional, List, Dict, Any, Tuple
 
 from .config import config
 from .scraper import GuardianScraper
@@ -214,7 +214,7 @@ class GuardianMonitor:
         try:
             existing_rules = self.qbt_manager.load_rules()
 
-            shows_needing_rules = []  # (show, rule_type, tag)
+            shows_needing_rules: List[Tuple[Dict[str, Any], str, Optional[str]]] = []  # (show, rule_type, tag)
 
             for show in shows:
                 title = show['title']
